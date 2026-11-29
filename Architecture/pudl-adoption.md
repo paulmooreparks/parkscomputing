@@ -763,3 +763,13 @@ The verified db08640 preflight resolves the controlled WebKit delayed-font cache
 ### D119. Published 0.105.0 is deployed to beta and production
 
 Paul authorized both site updates after upstream publication. The verified public archive at tag `e329c43c51c4a19df35181f5a9421219fd48c864` matches every accepted beta runtime asset. Both sites now serve the release with the host activation/preference fixes preserved. Each site passes 224 HTTP hash checks. Six fresh production smoke suites pass across three engines, and host unit tests pass with 141 passes and six skips. [The integration record](compact-taskbar-beta-integration.md) records the release checksum, deployment identity, evidence, limitations and retained container/database/static rollback.
+
+### D120. PUDL 0.113.0 is on production, with yavc.app's applets
+
+On 30 November 2026 the site's copy of PUDL moved from 0.105.0 to the complete 0.113.0 distribution, extracted from the tag with `git archive`. The site's own code did not change. Paul authorized the production update directly.
+
+A browser walk-through in Chromium covered the desktop, windows, the launcher, every menu, classic pages, phone width, Terminal, Files, the Editor and eleven applets. It gave the same results on 0.105.0 and 0.113.0 on a local copy of the site, and then on production. The taskbar band is 5px taller. The launcher still puts focus in the search box on this site when it opens.
+
+Production runs on sites01, where PUDL and the applets live in the content folder. The same update replaced ten applets there with yavc.app's copies at commit a2dc08b: Sudoku 1.3.0, Conway 1.4.0, Dice 1.1.0, Theme Studio 1.2.0, Barcode Tool 1.3.1, Barcode Scanner 1.1.1, Flash Cards 1.2.0, Invaders 0.2.0, Asteroids 0.2.0 and Sight Reader 1.4.2, with the games' shared folder. Sight Reader's scores folder was left as it was. Pantry Raid and Stingers were not installed, because Pantry Raid calls `yavcUtil`, which only yavc.app has. The folders as they were are in `~/backups/parkscomputing-before-pudl-0.113.0.tgz` on sites01; restoring them and restarting the `parkscomputing` container is the rollback.
+
+The older browser tests under `Tools/` were not the gate for this update. Six that were tried fail on 0.105.0 as well: three need a Firefox build that is no longer installed, one checks for the 0.105.0 candidate's hash, one fails on a splitter step, and one uses the wrong address. They need repair.
