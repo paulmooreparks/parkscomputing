@@ -3,6 +3,13 @@
    See docs/proposals/host-launcher.md for the public contract. */
 (function () {
   'use strict';
+  /* Queued frames and resize deliveries report to pudl-settle.js when the
+     page loaded it first, so pudlSettled() knows when this script has
+     finished (docs/SETTLED.md). Without it these are the browser's own. */
+  var pudlBusy = window.pudlBusy;
+  var requestAnimationFrame = pudlBusy ? pudlBusy.frame : function (fn) { return window.requestAnimationFrame(fn); };
+  var cancelAnimationFrame = pudlBusy ? pudlBusy.cancelFrame : function (id) { window.cancelAnimationFrame(id); };
+  var ResizeObserver = function (fn) { return pudlBusy ? pudlBusy.ResizeObserver(fn) : new window.ResizeObserver(fn); };
   var controls = new WeakMap();
   function enhance(root, options) {
     if (controls.has(root)) return true;
@@ -32,7 +39,8 @@
       taskbar.insertBefore(taskbarButton, taskbar.firstChild); generatedTaskbarButton = true;
     }
     var current = 'closed', returnPopup = false, destroyed = false, signature = '';
-    var feedback = null, clickAction = null, inputIntent = 'search';
+    var feedback = null, clickAction = null, inputIntent = 'browse', requestInvoker = null;
+    var commandSession = false, returnTarget = null, presenting = false;
     var size = { width: 720, height: 600 }, popupHost = options.popupHost || document.body;
     var pin = root.querySelector('[data-launcher-pin]'), sizeButton = root.querySelector('[data-launcher-size]');
     var widthField = root.querySelector('[data-launcher-width]'), heightField = root.querySelector('[data-launcher-height]');
@@ -49,7 +57,14 @@
       var title = window.pudlMenubar && pudlMenubar.launcherButton(), bar = title && title.closest('[data-menubar-launcher]');
       return bar && bar.getAttribute('data-menubar-launcher') === root.id && title.getClientRects().length ? title : null;
     }
-    function anchor() { var requested = typeof options.anchor === 'function' ? options.anchor() : options.anchor; return compactMode && taskbarButton ? taskbarButton : requested && requested.getClientRects().length ? requested : titleButton() || button(); }
+    function visibleRequest() { if (requestInvoker && (!requestInvoker.isConnected || requestInvoker.ownerDocument !== document || !requestInvoker.getClientRects().length)) requestInvoker = null; return requestInvoker; }
+    function anchor() {
+      var requested = typeof options.anchor === 'function' ? options.anchor() : options.anchor, configured = button();
+      var configuredTaskbar = configured && configured === taskbarButton && configured.isConnected && configured.ownerDocument === document &&
+        !configured.disabled && configured.getAttribute('aria-disabled') !== 'true' && !configured.closest('[hidden], [inert]') &&
+        configured.getClientRects().length && getComputedStyle(configured).visibility === 'visible' ? configured : null;
+      return compactMode && taskbarButton ? taskbarButton : requested && requested.getClientRects().length ? requested : visibleRequest() || configuredTaskbar || titleButton() || configured;
+    }
     function paneAxis() { return layout.classList.contains('stacked') ? 'height' : 'width'; }
     function pinned() { return current === 'pane' || current === 'collapsed'; }
     function popup() { return root.hasAttribute('popover') && root.matches(':popover-open'); }
@@ -70,13 +85,14 @@
       }
       attr(root, 'data-launcher-presentation', current);
       if (compactMode) attr(root, 'data-launcher-compact', ''); else root.removeAttribute('data-launcher-compact');
-      [button(), taskbarButton].filter(Boolean).forEach(function (control) {
+      [button(), taskbarButton, visibleRequest()].filter(Boolean).forEach(function (control) {
+        if (control.getAttribute('role') === 'tab') return;
         remember(control); attr(control, 'aria-controls', root.id); attr(control, 'aria-expanded', String(current === 'pane' || current === 'popup'));
         if (pinned() && !compactMode) { control.removeAttribute('popovertarget'); control.removeAttribute('aria-haspopup'); }
         else { attr(control, 'popovertarget', root.id); attr(control, 'aria-haspopup', 'dialog'); }
       });
       if (taskbarButton) { var hideTaskbar = !compactMode && !options.taskbarAlways && !!titleButton(); if (taskbarButton.hidden !== hideTaskbar) taskbarButton.hidden = hideTaskbar; }
-      if (pin) { if (pin.hidden !== compactMode) pin.hidden = compactMode; attr(pin, 'aria-pressed', String(pinned())); attr(pin, 'title', pinned() ? 'Unpin launcher' : 'Pin launcher'); }
+      if (pin) { if (pin.hidden !== compactMode) pin.hidden = compactMode; attr(pin, 'aria-pressed', String(pinned())); attr(pin, 'title', pin.getAttribute('aria-label') || 'Pin launcher'); }
       if (sizeButton) { if (sizeButton.disabled) sizeButton.disabled = false; attr(sizeButton, 'title', 'Set launcher size'); }
       [widthField, heightField].forEach(function (field, index) {
         if (!field) return;
@@ -103,21 +119,29 @@
       signature = key; next.reason = reason;
       root.dispatchEvent(new CustomEvent('pudl:launcher-change', { bubbles: true, detail: next }));
     }
-    function place() {
-      if (!popup()) return;
+    function place(preparing) {
+      if (!popup() && !preparing) return;
       if (compactMode) {
         var area = layout.getBoundingClientRect(), top = Math.max(0, area.top), left = Math.max(0, area.left);
+        style('min-height', '0px'); style('max-height', 'none');
         style('top', top + 'px'); style('left', left + 'px'); style('width', Math.max(0, Math.min(area.right, innerWidth) - left) + 'px'); style('height', Math.max(0, Math.min(area.bottom, innerHeight) - top) + 'px'); return;
       }
-      var button = anchor(), rect = button && button.getBoundingClientRect();
-      var height = root.getBoundingClientRect().height, width = root.getBoundingClientRect().width;
-      var below = rect ? rect.bottom + 6 : 8, above = rect ? rect.top - height - 6 : 8;
-      var placement = taskbarButton === firstInvoker && taskbarButton.hidden && button === titleButton() ? 'below' : options.placement;
-      var top = placement === 'above' || (placement !== 'below' && rect && innerHeight - below < height && rect.top > innerHeight - rect.bottom) ? above : below;
-      top = Math.max(8, Math.min(top, Math.max(8, innerHeight - height - 8)));
+      /* Resolve the controller's border-box size and available side before
+         showing, without measuring a hidden popover. */
+      var control = anchor(), rect = control && control.getBoundingClientRect();
+      var width = Math.max(Math.min(280, innerWidth - 16), Math.min(size.width, innerWidth - 16));
+      var below = rect ? rect.bottom + 6 : 8;
+      var belowSpace = Math.max(0, innerHeight - below - 12), aboveSpace = rect ? Math.max(0, rect.top - 14) : 0;
+      var placement = taskbarButton === firstInvoker && taskbarButton.hidden && control === titleButton() ? 'below' : options.placement;
+      var desiredHeight = Math.max(260, size.height);
+      var above = placement === 'above' || (placement !== 'below' && desiredHeight > belowSpace && aboveSpace > belowSpace);
+      var available = above ? aboveSpace : belowSpace, height = Math.min(desiredHeight, available);
+      var top = Math.max(8, above && rect ? rect.top - height - 6 : below);
+      style('box-sizing', 'border-box'); style('width', width + 'px'); style('height', height + 'px');
+      style('min-height', Math.min(260, available) + 'px'); style('max-height', available + 'px');
       style('top', top + 'px'); style('--launcher-top', top + 'px');
       style('left', Math.max(8, Math.min(rect ? rect.left : 8, innerWidth - width - 8)) + 'px');
-      if (window.pudlMenu && sizePanel) pudlMenu.place(sizePanel);
+      if (popup() && window.pudlMenu && sizePanel) pudlMenu.place(sizePanel);
     }
     function applySize() {
       if (compactMode) return;
@@ -125,26 +149,41 @@
       style('height', Math.max(Math.min(260, innerHeight - 16), Math.min(size.height, innerHeight - 16)) + 'px');
     }
     function focusInvoker() {
-      var control = [anchor(), button(), window.pudlMenubar && pudlMenubar.launcherButton({ visible: true })].find(function (node) { return node && node.isConnected && node.getClientRects().length; });
+      var control = [visibleRequest(), anchor(), button(), window.pudlMenubar && pudlMenubar.launcherButton({ visible: true })].find(function (node) { return node && node.isConnected && node.getClientRects().length; });
       if (control) control.focus({ preventScroll: true });
+    }
+    function clearReturnTarget() { commandSession = false; returnTarget = null; }
+    function focusReturnTarget() {
+      var target = returnTarget, view = root.ownerDocument.defaultView;
+      if (commandSession && target instanceof view.HTMLElement && target.ownerDocument === root.ownerDocument && target.isConnected &&
+          !target.matches(':disabled, [aria-disabled="true"]') && !target.closest('[hidden], [inert], [aria-disabled="true"]') &&
+          target.getClientRects().length && view.getComputedStyle(target).visibility === 'visible') {
+        target.focus({ preventScroll: true });
+        if (target.getRootNode().activeElement === target) return;
+      }
+      focusInvoker();
     }
     function present(next, settings) {
       if (destroyed || ['popup', 'pane', 'collapsed', 'closed'].indexOf(next) < 0) return false;
       settings = settings || {};
+      if ((!settings.reason || settings.reason === 'api') && (next === 'popup' || next === 'pane')) clearReturnTarget();
+      if ((!settings.reason || settings.reason === 'api') && (next === 'popup' || next === 'pane')) requestInvoker = null;
       if (compactMode && (!settings.reason || /^(api|init|pin|unpin)$/.test(settings.reason))) desktopPresentation = next;
       cancelFeedback();
       if (!settings.reason || settings.reason === 'api' || settings.reason === 'init') returnPopup = false;
       if (!settings.force && signature && current === next && (next !== 'popup' || popup())) {
-        if (settings.focus) { if (next === 'pane' || next === 'popup') pudlStart.focus(root, settings.focus === 'browse' ? 'browse' : 'search'); else focusInvoker(); }
+        if (settings.focus) { if (next === 'pane' || next === 'popup') pudlStart.focus(root, settings.focus === 'search' ? 'search' : 'browse'); else focusReturnTarget(); }
+        if (next === 'closed' || next === 'collapsed') clearReturnTarget();
         return true;
       }
+      presenting = true;
       current = next;
       if (popup()) root.hidePopover();
       if (sizePanel && sizePanel.matches(':popover-open')) sizePanel.hidePopover();
       if (pinned() && !compactMode) {
         root.removeAttribute('popover'); attr(root, 'role', 'region');
         if (root.parentNode !== pane) pane.appendChild(root);
-        root.style.removeProperty('width'); root.style.removeProperty('height');
+        root.style.removeProperty('width'); root.style.removeProperty('height'); root.style.removeProperty('min-height'); root.style.removeProperty('max-height');
         if (paneSizes[paneAxis()]) layout.style.setProperty(splitProp, paneSizes[paneAxis()] + 'px');
         if (next === 'pane') layout.removeAttribute('data-split-pane'); else attr(layout, 'data-split-pane', 'second');
       } else {
@@ -153,16 +192,21 @@
         attr(root, 'popover', compactMode ? 'manual' : 'auto'); attr(root, 'role', 'dialog'); applySize();
       }
       current = next; sync();
-      if (next === 'popup' || compactMode && next === 'pane') { pudlStart.open(root, anchor(), { focus: settings.focus === false ? false : settings.focus === 'browse' ? 'browse' : 'search' }); place(); }
+      if (next === 'popup' || compactMode && next === 'pane') { place(true); pudlStart.open(root, anchor(), { focus: settings.focus === false ? false : settings.focus === 'search' ? 'search' : 'browse' }); place(); }
       pudlSplit.refresh(layout); pudlSplit.refresh(root);
-      if (settings.focus && next === 'pane') pudlStart.focus(root, settings.focus === 'browse' ? 'browse' : 'search');
-      if (settings.focus && (next === 'closed' || next === 'collapsed')) focusInvoker();
+      if (settings.focus && next === 'pane') pudlStart.focus(root, settings.focus === 'search' ? 'search' : 'browse');
+      if (settings.focus && (next === 'closed' || next === 'collapsed')) focusReturnTarget();
+      presenting = false;
+      if (next === 'closed' || next === 'collapsed') clearReturnTarget();
       changed(settings.reason || 'api'); return true;
     }
     function open(settings) {
       settings = settings || {};
-      var mode = settings.focus === 'browse' ? 'browse' : 'search';
-      if ((!compactMode && current === 'pane') || popup()) { pudlStart.focus(root, mode); return true; }
+      requestInvoker = settings.invoker || null;
+      var mode = settings.focus === false ? false : settings.focus === 'search' ? 'search' : 'browse';
+      if ((!compactMode && current === 'pane') || popup()) { if (mode !== false) pudlStart.focus(root, mode); return true; }
+      commandSession = Object.prototype.hasOwnProperty.call(settings, 'returnFocus');
+      returnTarget = commandSession ? settings.returnFocus : null;
       return present(current === 'collapsed' ? 'pane' : 'popup', { focus: mode, reason: 'open' });
     }
     function toggle(settings) {
@@ -236,6 +280,7 @@
       action = action || clickAction;
       if (action && !root.contains(action)) action = null;
       if (action && !eligible(action)) return false;
+      clearReturnTarget();
       returnPopup = false;
       if (feedback) return true;
       if (!action || (current !== 'pane' && !popup())) { if (popup()) present(pinned() ? 'collapsed' : 'closed', { reason: 'activate' }); return true; }
@@ -273,11 +318,17 @@
     on(root, 'click', function (e) {
       if (e.target.closest('[data-start]') !== root) return;
       var button = e.target.closest('button'); if (!button || button.disabled) return;
-      if (button.hasAttribute('data-launcher-pin')) { e.preventDefault(); setPinned(!pinned()); }
+      if (button.hasAttribute('data-launcher-pin')) {
+        e.preventDefault();
+        var heldPinFocus = document.activeElement === button;
+        setPinned(!pinned());
+        if (heldPinFocus && button.isConnected && button.getClientRects().length) button.focus({ preventScroll: true });
+      }
       if (button.hasAttribute('data-launcher-reset')) { e.preventDefault(); resetSize(); }
       if (button.hasAttribute('data-launcher-close')) { e.preventDefault(); present(pinned() ? 'collapsed' : 'closed', { focus: true, reason: 'close' }); }
     });
-    on(document, 'pointerdown', function (e) { inputIntent = e.pointerType === 'touch' || e.pointerType === 'pen' ? 'browse' : 'search'; }, true);
+    on(document, 'pointerdown', function () { inputIntent = 'browse'; }, true);
+    on(document, 'click', function (e) { var control = e.target.closest && e.target.closest('button'); if (control && control.getAttribute('popovertarget') === root.id) requestInvoker = control; }, true);
     on(document, 'click', function (e) {
       if (!compactMode || !popup() || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
       var tab = e.target.closest('[data-win-tab]');
@@ -289,7 +340,7 @@
     on(document, 'pudl:taskbar-activation-end', function (e) {
       if (compactMode && popup() && e.detail.status === 'completed') present(pinned() ? 'collapsed' : 'closed', { reason: 'activate' });
     });
-    on(document, 'keydown', function () { inputIntent = 'search'; }, true);
+    on(document, 'keydown', function () { inputIntent = 'browse'; }, true);
     on(document, 'click', function (e) {
       if (e.defaultPrevented || (e.target.closest('button') !== button() && e.target.closest('button') !== taskbarButton) || root.hasAttribute('popover')) return;
       e.preventDefault(); toggle({ focus: inputIntent });
@@ -299,21 +350,30 @@
       e.preventDefault(); open();
     });
     on(document, 'keydown', function (e) {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || !compactMode || !popup()) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || (!compactMode && !commandSession) || !popup()) return;
       /* Menus and dialogs get the first Escape, including native dismissal
          when focus is outside their panel. The remaining manual catalog
          still needs a dismissal path after focus returns to the taskbar. */
       if (document.querySelector('dialog[open]:modal') || Array.from(document.querySelectorAll('[popover]:popover-open')).some(function (panel) { return panel !== root; })) return;
       e.preventDefault(); present(pinned() ? 'collapsed' : 'closed', { focus: true, reason: 'close' });
     });
+    /* Start owns ordinary opener focus. Command sessions intercept only their
+       own popup Escape, after preserving nested popup and modal priority. */
+    on(root, 'keydown', function (e) {
+      if (!commandSession || !popup() || e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (document.querySelector('dialog[open]:modal') || Array.from(document.querySelectorAll('[popover]:popover-open')).some(function (panel) { return panel !== root; })) return;
+      e.preventDefault(); e.stopPropagation(); present(pinned() ? 'collapsed' : 'closed', { focus: true, reason: 'close' });
+    }, true);
     on(document, 'pudl:menubar-launcher', function (e) {
       if (e.detail.target !== root) return;
-      e.preventDefault(); if (e.detail.toggle) toggle({ focus: inputIntent }); else open({ focus: inputIntent });
+      if (e.detail.invoker && e.detail.invoker.ownerDocument === document) requestInvoker = e.detail.invoker;
+      e.preventDefault(); if (e.detail.toggle) toggle({ focus: inputIntent, invoker: requestInvoker }); else open({ focus: inputIntent, invoker: requestInvoker });
     });
     on(root, 'beforetoggle', function (e) {
       if (e.target !== root || !root.hasAttribute('popover')) return;
-      var control = button(); if (control) attr(control, 'aria-expanded', String(e.newState === 'open'));
-      if (e.newState === 'open') { current = compactMode && pinned() ? 'pane' : 'popup'; changed('open'); }
+      if (!presenting) clearReturnTarget();
+      var control = button(); if (control && control.getAttribute('role') !== 'tab') attr(control, 'aria-expanded', String(e.newState === 'open'));
+      if (e.newState === 'open') { current = compactMode && pinned() ? 'pane' : 'popup'; changed('open'); place(true); }
       else if (current === 'popup' || compactMode && current === 'pane') { cancelFeedback(); current = pinned() ? 'collapsed' : 'closed'; changed('dismiss'); }
     });
     on(root, 'toggle', function (e) {
@@ -380,13 +440,14 @@
         if (parent.isConnected) parent.insertBefore(root, sibling && sibling.parentNode === parent ? sibling : null);
         Object.keys(original).forEach(function (name) { if (original[name] === null) root.removeAttribute(name); else root.setAttribute(name, original[name]); });
         if (originalPane === null) layout.removeAttribute('data-split-pane'); else layout.setAttribute('data-split-pane', originalPane);
-        invokers.forEach(function (attrs, button) { Object.keys(attrs).forEach(function (name) { if (attrs[name] === null) button.removeAttribute(name); else button.setAttribute(name, attrs[name]); }); });
+        invokers.forEach(function (attrs, button) { if (button.getAttribute('role') === 'tab') return; Object.keys(attrs).forEach(function (name) { if (attrs[name] === null) button.removeAttribute(name); else button.setAttribute(name, attrs[name]); }); });
         originalControls.forEach(function (attrs, control) { Object.keys(attrs).forEach(function (name) { if (attrs[name] === null) control.removeAttribute(name); else control.setAttribute(name, attrs[name]); }); });
         generatedControls.forEach(function (control) { control.remove(); });
         if (generatedTaskbarButton) taskbarButton.remove();
         if (originalSplitValue) layout.style.setProperty(splitProp, originalSplitValue); else layout.style.removeProperty(splitProp);
         controls.delete(root); pudlSplit.refresh(layout);
-        if (restoreFocus) focusInvoker();
+        if (restoreFocus) focusReturnTarget();
+        clearReturnTarget();
       }
     });
     var initial = options.presentation || 'closed', visibilityOverride = compactMode && typeof options.compactVisible === 'boolean';
