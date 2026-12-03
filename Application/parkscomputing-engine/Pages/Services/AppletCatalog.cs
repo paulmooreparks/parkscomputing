@@ -117,11 +117,27 @@ public sealed class AppletCatalog {
             if (!System.IO.File.Exists(Path.Combine(dir, s.Replace('/', Path.DirectorySeparatorChar)))) { throw new ManifestProblem(key + " names " + s + ", which is not in the package"); }
             return s;
         }
-        IReadOnlyList<string> List(string key, bool services) {
+        IReadOnlyList<string> List(string key) {
             if (m[key] is null) { return Array.Empty<string>(); }
             if (m[key] is not JsonArray a) { throw new ManifestProblem(key + " must be a list"); }
-            var items = a.Select(x => x is JsonValue v && v.TryGetValue<string>(out var s) ? s : throw new ManifestProblem(key + " must be a list of text")).ToList();
-            if (services && items.Any(s => !Services.Contains(s))) { throw new ManifestProblem(key + " may list only " + string.Join(", ", Services)); }
+            return a.Select(x => x is JsonValue v && v.TryGetValue<string>(out var s) ? s : throw new ManifestProblem(key + " must be a list of text")).ToList();
+        }
+        // A package cannot run without what it needs, so a service this host
+        // does not have refuses it.
+        IReadOnlyList<string> Needs() {
+            var items = List("needs");
+            if (items.Any(s => !Services.Contains(s))) { throw new ManifestProblem("needs may list only " + string.Join(", ", Services)); }
+            return items;
+        }
+        // A package copes without what it only wants, so a service this host
+        // does not have is logged and the package is kept. A newer package
+        // can then ask for a service that an older host has never heard of.
+        IReadOnlyList<string> Wants() {
+            var items = List("wants");
+            var unknown = items.Where(s => !Services.Contains(s)).ToList();
+            if (unknown.Count > 0) {
+                _log.LogInformation("The applet package {Folder} wants {Unknown}, which this host does not offer; it runs without.", folder, string.Join(", ", unknown));
+            }
             return items;
         }
         try {
@@ -161,7 +177,7 @@ public sealed class AppletCatalog {
             return new AppletPackage(name, title!.Trim(), version!.Trim(), Str("description"), Str("license"),
                 src, File("css"), File("icon"), body, fit, shape, min, max,
                 handles?.DeepClone().AsObject(), instances, File("actions"), continuity,
-                List("needs", true), List("wants", true), List("tags", false), dir);
+                Needs(), Wants(), List("tags"), dir);
         }
         catch (ManifestProblem p) { return Refuse(folder, p.Message); }
         catch (IOException ex) { return Refuse(folder, ex.Message); }
