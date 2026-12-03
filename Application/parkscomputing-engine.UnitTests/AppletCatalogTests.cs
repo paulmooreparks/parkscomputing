@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -54,6 +56,53 @@ public class AppletCatalogTests {
     }
 
     private static AppletCatalog Catalog(string root) => new(new Env { WebRootPath = root }, NullLogger<AppletCatalog>.Instance);
+
+    /// <summary>Keeps what the catalogue logs, so a test can read it.</summary>
+    private sealed class Recorder : ILogger<AppletCatalog> {
+        public List<(LogLevel Level, string Text)> Lines { get; } = new();
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception, Func<TState, Exception, string> formatter) =>
+            Lines.Add((logLevel, formatter(state, exception)));
+    }
+
+    /// <summary>A site with one package, whose manifest has the given extra fields.</summary>
+    private static string RootWithOne(string name, string fields) {
+        var root = Path.Combine(Path.GetTempPath(), "applet-catalog-tests-" + Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(Path.Combine(root, "applets", name));
+        File.WriteAllText(Path.Combine(root, "applets", name, "applet.json"),
+            "{ \"name\": \"" + name + "\", \"title\": \"Later\", \"version\": \"1\", \"src\": \"a.js\", " + fields + " }");
+        File.WriteAllText(Path.Combine(root, "applets", name, "a.js"), "");
+        return root;
+    }
+
+    [TestMethod]
+    public void APackageThatWantsAServiceThisHostLacksIsKeptAndLogged() {
+        var root = RootWithOne("later", "\"wants\": [\"fs\", \"commandToolbar\", \"holodeck\"]");
+        try {
+            var log = new Recorder();
+            var later = new AppletCatalog(new Env { WebRootPath = root }, log).Find("later");
+            Assert.IsNotNull(later);
+            CollectionAssert.AreEqual(new[] { "fs", "commandToolbar", "holodeck" }, later.Wants.ToArray());
+            Assert.AreEqual(1, log.Lines.Count);
+            Assert.AreEqual(LogLevel.Information, log.Lines[0].Level);
+            StringAssert.Contains(log.Lines[0].Text, "later wants commandToolbar, holodeck");
+        } finally { Directory.Delete(root, true); }
+    }
+
+    [TestMethod]
+    public void APackageThatNeedsAServiceThisHostLacksIsRefused() {
+        var root = RootWithOne("later", "\"needs\": [\"fs\", \"holodeck\"]");
+        try {
+            var log = new Recorder();
+            var catalog = new AppletCatalog(new Env { WebRootPath = root }, log);
+            Assert.IsNull(catalog.Find("later"));
+            Assert.AreEqual(0, catalog.Packages.Count);
+            Assert.AreEqual(1, log.Lines.Count);
+            Assert.AreEqual(LogLevel.Warning, log.Lines[0].Level);
+            StringAssert.Contains(log.Lines[0].Text, "later was left out: needs may list only snapshot, fs, config");
+        } finally { Directory.Delete(root, true); }
+    }
 
     [TestMethod]
     public void ReadsTheGoodManifestsAndRefusesTheBad() {
