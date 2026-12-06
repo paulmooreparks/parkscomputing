@@ -14,11 +14,13 @@ using ParksComputing.Engine.Pages.Services;
 namespace ParksComputing.Engine.Pages.SiteForms;
 
 /// <summary>
-/// A form on a page of its own at /forms/name, and where every form posts
-/// (Architecture/site-forms-design.md). A page draws the same form with
-/// {{form:name}}. A submission that passes is sent as one email and leads to
-/// /forms/name/sent, which holds nothing from it, so reloading sends nothing
-/// twice. One that doesn't pass comes back here with what was entered.
+/// Where every form posts, at /forms/name (Architecture/site-forms-design.md).
+/// A page draws a form with {{form:name}}. A submission that passes is sent
+/// as one email and leads to /forms/name/sent, which holds nothing from it,
+/// so reloading sends nothing twice. One that doesn't pass comes back as the
+/// page it was sent from, with everything else that page says, such as the
+/// terms a tick box agrees to, and with what was entered. The address is no
+/// page to visit: a form is always read on the page that holds it.
 /// Anyone may post without a session, so there is no antiforgery token: the
 /// post uses no one's authority. A body over 16 KB is refused unread.
 /// The form's name is taken from the address alone ([FromRoute]), since a
@@ -33,24 +35,23 @@ public sealed class FormModel : PageModel {
     private readonly FormLimits _limits;
     private readonly ResendMailer _mail;
     private readonly SiteMarkdown _markdown;
+    private readonly MarkdownPages _pages;
     private readonly INavService _nav;
     private readonly SiteOptions _site;
     private readonly ILogger<FormModel> _log;
 
-    public FormModel(Forms.SiteForms forms, FormLimits limits, ResendMailer mail, SiteMarkdown markdown, INavService nav, IOptions<SiteOptions> site, ILogger<FormModel> log) {
-        _forms = forms; _limits = limits; _mail = mail; _markdown = markdown; _nav = nav; _site = site.Value; _log = log;
+    public FormModel(Forms.SiteForms forms, FormLimits limits, ResendMailer mail, SiteMarkdown markdown, MarkdownPages pages, INavService nav, IOptions<SiteOptions> site, ILogger<FormModel> log) {
+        _forms = forms; _limits = limits; _mail = mail; _markdown = markdown; _pages = pages; _nav = nav; _site = site.Value; _log = log;
     }
 
-    public FormDef Form { get; private set; } = default!;
-    public string FormHtml { get; private set; } = "";
-    /// <summary>Why the submission did not go, as HTML, when it didn't.</summary>
+    /// <summary>The heading of what is shown: the page's title, or the form's.</summary>
+    public string Heading { get; private set; } = "";
+    /// <summary>The page the form came back on, with the form in it, or the form alone.</summary>
+    public string BodyHtml { get; private set; } = "";
+    /// <summary>Why the submission did not go, as HTML.</summary>
     public string? Notice { get; private set; }
 
-    public IActionResult OnGet([FromRoute] string name) {
-        if (_forms.Find(name) is not { } form) { return NotFound(); }
-        Show(form, null, null);
-        return Page();
-    }
+    public IActionResult OnGet() => NotFound();
 
     public async Task<IActionResult> OnPostAsync([FromRoute] string name) {
         if (_forms.Find(name) is not { } form) { return NotFound(); }
@@ -63,19 +64,16 @@ public sealed class FormModel : PageModel {
         /* A program filled in the field no person sees: it is told it worked. */
         if (!string.IsNullOrEmpty(posted[Forms.SiteForms.TrapField])) { return sent; }
 
+        string? page = posted[Forms.SiteForms.PageField];
         var (values, errors) = Forms.SiteForms.Check(form, key => posted[key].ToString());
         if (errors.Count > 0) {
-            Notice = "<p>Some of the form needs another look. Nothing has been sent yet.</p>";
-            Show(form, values, errors);
-            return Page();
+            return Back(form, page, values, errors, "<p>Some of the form needs another look. Nothing has been sent yet.</p>");
         }
         string source = AdminOptions.ClientIp(HttpContext);
         if (!_limits.Allows(form.Name!, source)) {
             _log.LogWarning("The {Form} form turned a submission away: its limit was reached", form.Name);
             Response.StatusCode = 429;
-            Notice = "<p>This form has taken as many messages as it can for now, so yours has not been sent.</p>" + Other(form);
-            Show(form, values, null);
-            return Page();
+            return Back(form, page, values, null, "<p>This form has taken as many messages as it can for now, so yours has not been sent.</p>" + Other(form));
         }
         var zone = TimeZoneInfo.Utc;
         if (!string.IsNullOrWhiteSpace(_site.TimeZone)) {
@@ -86,9 +84,7 @@ public sealed class FormModel : PageModel {
         if (!await _mail.SendAsync(form.To!, Forms.SiteForms.SubjectOf(form, siteName), text, Forms.SiteForms.ReplyTo(form, values))) {
             _log.LogError("The {Form} form's submission could not be sent", form.Name);
             Response.StatusCode = 503;
-            Notice = "<p>Sorry, your message could not be sent just now. Nothing you entered has been kept.</p>" + Other(form);
-            Show(form, values, null);
-            return Page();
+            return Back(form, page, values, null, "<p>Sorry, your message could not be sent just now. Nothing you entered has been kept.</p>" + Other(form));
         }
         _limits.Record(form.Name!, source);
         return sent;
@@ -96,14 +92,28 @@ public sealed class FormModel : PageModel {
 
     private string Other(FormDef form) => string.IsNullOrWhiteSpace(form.Failed) ? "" : _markdown.Render(form.Failed!);
 
-    private void Show(FormDef form, IReadOnlyDictionary<string, string>? values, IReadOnlyDictionary<string, string>? errors) {
-        Form = form;
-        FormHtml = Forms.SiteForms.Html(form, values, errors);
-        ViewData["Title"] = form.Title ?? "Form";
-        /* A form holds what a person typed: never kept by a cache, and no
-           search engine has a use for it apart from the page it belongs to. */
+    /// <summary>The form as it comes back: on the page it was sent from,
+    /// when the post says which and that page does hold this form, or else
+    /// alone under its own title.</summary>
+    private IActionResult Back(FormDef form, string? slug, IReadOnlyDictionary<string, string> values, IReadOnlyDictionary<string, string>? errors, string notice) {
+        Notice = notice;
+        var page = string.IsNullOrEmpty(slug) ? null : _pages.Load(slug);
+        if (page is not null && page.Body.Contains("{{form:" + form.Name, StringComparison.Ordinal)) {
+            var ctx = ShortcodeContext.For(_markdown, page.Slug) with { FormReturn = new FormReturn(form.Name!, values, errors, notice) };
+            Heading = page.Title;
+            BodyHtml = _markdown.Render(_markdown.Parse(page.Body), ctx);
+            ViewData["PageId"] = page.Slug;
+        }
+        else {
+            Heading = form.Title ?? "Form";
+            BodyHtml = Forms.SiteForms.Html(form, values, errors, null, notice);
+        }
+        ViewData["Title"] = Heading;
+        /* What comes back holds what a person typed: never kept by a cache
+           and never indexed. */
         Response.Headers["Cache-Control"] = "no-store";
         Response.Headers["X-Robots-Tag"] = "noindex";
+        return Page();
     }
 }
 

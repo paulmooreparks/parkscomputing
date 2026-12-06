@@ -164,6 +164,10 @@ internal sealed class ShortcodeInlineParser : InlineParser {
 /// {{include}} it is, and whether it is the editor's view, which shows what
 /// the page leaves out ({{draft-note}}).</summary>
 public sealed record ShortcodeContext(SiteMarkdown Site, string? Slug, bool Editing, IReadOnlyList<string> Including) {
+    /// <summary>The form this render brings back from a refused submission,
+    /// if it does (Forms/SiteForms.cs).</summary>
+    public ParksComputing.Engine.Forms.FormReturn? FormReturn { get; init; }
+
     public static ShortcodeContext For(SiteMarkdown site, string? slug, bool editing = false) =>
         new(site, slug, editing, slug is null ? Array.Empty<string>() : new[] { slug });
 }

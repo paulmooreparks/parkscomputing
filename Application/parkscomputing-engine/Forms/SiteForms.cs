@@ -58,6 +58,10 @@ public sealed class FormsFile {
     [XferPropertyName("forms")] public FormDef[] Forms { get; set; } = Array.Empty<FormDef>();
 }
 
+/// <summary>A form that has come back from a refused submission: what was
+/// entered, what was wrong with it by field, and why it did not go.</summary>
+public sealed record FormReturn(string Name, IReadOnlyDictionary<string, string> Values, IReadOnlyDictionary<string, string>? Errors, string NoticeHtml);
+
 /// <summary>What the forms file holds: its forms, or why it cannot be used.</summary>
 public sealed record FormsCatalog(IReadOnlyDictionary<string, FormDef> Forms, string? Problem);
 
@@ -73,6 +77,8 @@ public sealed class SiteForms {
     public const string FileName = "forms.xfer";
     /// <summary>A field a person never sees, so only a program fills it in.</summary>
     public const string TrapField = "website";
+    /// <summary>The hidden field that says which page the form was drawn on.</summary>
+    public const string PageField = "form-page";
     public static readonly string[] Kinds = { "text", "email", "tel", "textarea", "checkbox" };
 
     private static readonly Regex NameRule = new("^[a-z][a-z0-9-]{0,39}$", RegexOptions.Compiled);
@@ -108,7 +114,7 @@ public sealed class SiteForms {
             if (form.Fields.Length == 0) { return Bad(form.Name + " has no fields"); }
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var field in form.Fields) {
-                if (field.Name is null || !NameRule.IsMatch(field.Name) || field.Name == TrapField) { return Bad(form.Name + " has a field without a usable name"); }
+                if (field.Name is null || !NameRule.IsMatch(field.Name) || field.Name == TrapField || field.Name == PageField) { return Bad(form.Name + " has a field without a usable name"); }
                 if (!seen.Add(field.Name)) { return Bad(form.Name + " has two fields called " + field.Name); }
                 if (!Kinds.Contains(field.Kind)) { return Bad(form.Name + "'s field " + field.Name + " has a type that isn't one of " + string.Join(", ", Kinds)); }
                 if (string.IsNullOrWhiteSpace(field.Label)) { return Bad(form.Name + "'s field " + field.Name + " needs a label"); }
@@ -194,17 +200,30 @@ public sealed class SiteForms {
 
     /// <summary>The form as HTML, with what was entered and what was wrong
     /// with it when it comes back from a refused submission.</summary>
-    public static string Html(FormDef form, IReadOnlyDictionary<string, string>? values = null, IReadOnlyDictionary<string, string>? errors = null) {
+    public static string Html(FormDef form, IReadOnlyDictionary<string, string>? values = null, IReadOnlyDictionary<string, string>? errors = null,
+        string? page = null, string? noticeHtml = null) {
         string id = "form-" + form.Name;
         var sb = new StringBuilder();
         sb.Append("<form class=\"site-form\" id=\"").Append(id).Append("\" method=\"post\" action=\"/forms/").Append(form.Name).Append("\">");
+        /* Why a submission did not go, where the reader is looking: at the form. */
+        if (noticeHtml is not null) {
+            sb.Append("<div class=\"notice danger site-form-notice\" role=\"alert\"><div class=\"notice-content\"><div class=\"notice-body\">").Append(noticeHtml).Append("</div></div></div>");
+        }
+        /* The page the form is on, so a refused submission comes back on it. */
+        if (page is not null) { sb.Append("<input type=\"hidden\" name=\"").Append(PageField).Append("\" value=\"").Append(H(page)).Append("\" />"); }
+        /* A form that has come back opens at its first mistake, or at its top
+           when the fault was not the reader's: the browser scrolls to the
+           element that has autofocus. */
+        bool back = values is not null, focused = false;
         foreach (var f in form.Fields) {
             string fid = id + "-" + f.Name, value = values?.GetValueOrDefault(f.Name!) ?? "";
             string? error = errors?.GetValueOrDefault(f.Name!);
+            bool focus = back && !focused && (error is not null || errors is null || errors.Count == 0);
+            if (focus) { focused = true; }
             var described = new List<string>();
             if (!string.IsNullOrWhiteSpace(f.Help)) { described.Add(fid + "-help"); }
             if (error is not null) { described.Add(fid + "-error"); }
-            string common = " id=\"" + fid + "\" name=\"" + f.Name + "\"" + (f.Required ? " required" : "") +
+            string common = " id=\"" + fid + "\" name=\"" + f.Name + "\"" + (f.Required ? " required" : "") + (focus ? " autofocus" : "") +
                 (error is not null ? " aria-invalid=\"true\"" : "") + (described.Count > 0 ? " aria-describedby=\"" + string.Join(' ', described) + "\"" : "");
             sb.Append("<div class=\"form-group\">");
             if (f.Kind == "checkbox") {
