@@ -73,6 +73,11 @@
         var origin = MarkdownExport.OriginOr($"{Context.Request.Scheme}://{Context.Request.Host}");
         bool isArticle = mdSlug is not null && NavService.Articles(root).Any(n => string.Equals(n.Slug, mdSlug, StringComparison.OrdinalIgnoreCase));
     }
+    @if (mdPage is { Unlisted: true })
+    {
+        @* An unlisted page: reached by its address, and kept out of search. *@
+        <meta name="robots" content="noindex" />
+    }
     @if (mdPage is not null)
     {
         var pageUrl = origin + MarkdownExport.PageUrlOf(mdPage.Slug);

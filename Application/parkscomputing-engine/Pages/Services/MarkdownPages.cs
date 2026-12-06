@@ -14,7 +14,7 @@ namespace ParksComputing.Engine.Pages.Services;
 /// description, when it was written and last changed, the picture that
 /// stands for it in a link preview (the one it chooses, or else its first)
 /// with that picture's alt text, and its Markdown body.</summary>
-public sealed record MarkdownPage(string Slug, string Title, string? Description, DateTime? Date, DateTime Modified, string? Image, string Body, string? ImageAlt = null) {
+public sealed record MarkdownPage(string Slug, string Title, string? Description, DateTime? Date, DateTime Modified, string? Image, string Body, string? ImageAlt = null, bool Unlisted = false) {
     /// <summary>The description, or else the page's opening words, for a
     /// page that gives none.</summary>
     public string Summary {
@@ -150,7 +150,8 @@ public sealed class MarkdownPages {
         var image = string.IsNullOrWhiteSpace(chosen) ? (first.Success ? first.Groups["src"].Value : null) : chosen;
         var alt = string.IsNullOrWhiteSpace(chosen) ? (first.Success ? first.Groups["alt"].Value : null) : fields.GetValueOrDefault("image-alt");
         return new MarkdownPage(slug, title.Length > 0 ? title : slug, fields.GetValueOrDefault("description"), date, modified,
-            image, body, string.IsNullOrWhiteSpace(alt) ? null : alt);
+            image, body, string.IsNullOrWhiteSpace(alt) ? null : alt,
+            fields.GetValueOrDefault("unlisted") is { } u && (u.Equals("true", StringComparison.OrdinalIgnoreCase) || u.Equals("yes", StringComparison.OrdinalIgnoreCase)));
     }
 
     private static MarkdownPage? FromHtml(string slug, string raw, DateTime written) {
@@ -185,7 +186,9 @@ public sealed class MarkdownPages {
         });
         var md = converter.Convert(body.InnerHtml);
         md = Regex.Replace(md, @"\n{3,}", "\n\n").Trim();
-        return new MarkdownPage(slug, title ?? slug, description, date, modified, image, md, string.IsNullOrWhiteSpace(alt) ? null : alt);
+        // An HTML page is unlisted when its own head asks search engines not to index it.
+        bool unlisted = (Meta(doc, "robots") ?? "").Contains("noindex", StringComparison.OrdinalIgnoreCase);
+        return new MarkdownPage(slug, title ?? slug, description, date, modified, image, md, string.IsNullOrWhiteSpace(alt) ? null : alt, unlisted);
     }
 
     /// <summary>A meta element's content by http-equiv or name, either case.</summary>
@@ -214,7 +217,9 @@ public sealed class MarkdownPages {
         DateTime.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var d) ? d : null;
 
     /// <summary>Every page of the site in order, each once, and only pages
-    /// there is something to read on: first the groups sitenav.xfer's llms
+    /// there is something to read on, leaving out a page that is unlisted
+    /// (unlisted: true in its front matter, or a noindex robots meta in an
+    /// HTML page's head), which is reached only by its own address: first the groups sitenav.xfer's llms
     /// list gives, if it has one, then the home page and the other top-level
     /// pages, then each section's pages, then any other content page.</summary>
     public IReadOnlyList<SitePage> Pages() {
@@ -226,6 +231,7 @@ public sealed class MarkdownPages {
             var page = Load(slug);
             if (page is null) { return; }
             seen.Add(slug);
+            if (page.Unlisted) { return; }
             list.Add(new SitePage(slug, title ?? page.Title, description ?? page.Description, group));
         }
         foreach (var group in (root.Llms ?? Array.Empty<NavNode>()).Where(g => !string.IsNullOrWhiteSpace(g.Title))) {

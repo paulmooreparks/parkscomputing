@@ -61,6 +61,8 @@ public sealed class MarkdownNegotiation {
         var slug = (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) ? SlugOf(request.Path) : null;
         var page = slug is null ? null : _pages.Load(slug);
         if (page is null) { await _next(ctx); return; }
+        /* An unlisted page is reached by its address and kept out of search, as HTML and as Markdown. */
+        if (page.Unlisted) { ctx.Response.Headers["X-Robots-Tag"] = "noindex"; }
 
         var origin = _pages.OriginOr($"{request.Scheme}://{request.Host}");
         ctx.Response.Headers.Append(HeaderNames.Vary, "Accept");

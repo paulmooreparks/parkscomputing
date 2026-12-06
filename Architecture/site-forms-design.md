@@ -47,6 +47,10 @@ Table 1 lists what a form and a field accept. One mistake anywhere in the file r
 | Field | `help` | A line of help under the field. |
 | Field | `text` | A checkbox's own wording, required for a checkbox. The email quotes it when the box is ticked. |
 
+## A page reached only by its address
+
+A page that holds a form is sometimes one a practice sends to a client by link, such as an intake page, and should not be found by searching. A Markdown page with `unlisted: true` in its front matter is left out of `sitemap.xml` and `llms.txt`, is served with `X-Robots-Tag: noindex`, and on a brochure site has a `noindex` robots meta. An HTML page is unlisted when its own head has a robots meta that says `noindex`. The page is still served to anyone who has its address, so the setting hides nothing that must stay private.
+
 ## What a reader meets
 
 The form is plain HTML that posts to `/forms/name`, so it works without scripts. The same form is also a page of its own at `/forms/name`. A submission that is sent leads to `/forms/name/sent`, which shows the form's `sent` words and nothing of what was sent, so reloading that page sends nothing twice. A submission with a mistake comes back on `/forms/name` with what was entered and a message under each field that needs another look.
