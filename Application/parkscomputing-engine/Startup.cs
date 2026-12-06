@@ -107,6 +107,9 @@ namespace ParksComputing.Engine {
             services.AddSingleton<ParksComputing.Engine.Identity.PolicyDocuments>();
             // The site's one Markdown renderer and its shortcodes (Architecture/wysiwyg-editor-design.md).
             services.AddSingleton<SiteShortcodes>();
+            // A site's forms and their limits (Architecture/site-forms-design.md).
+            services.AddSingleton<ParksComputing.Engine.Forms.SiteForms>();
+            services.AddSingleton<ParksComputing.Engine.Forms.FormLimits>();
             services.AddSingleton<SiteMarkdown>();
             services.AddSingleton<EditorDocument>();
             services.AddSingleton<ArticleContentService>();

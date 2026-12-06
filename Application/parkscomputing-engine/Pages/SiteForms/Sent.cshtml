@@ -1,0 +1,9 @@
+@page "/forms/{name}/sent"
+@model ParksComputing.Engine.Pages.SiteForms.SentModel
+@* Where a sent form leads (Pages/SiteForms/Form.cshtml.cs). *@
+<article class="post-content site-form-page">
+    <h1>@(Model.Form.Title ?? "Form")</h1>
+    <div class="post-body">
+        @Html.Raw(Model.BodyHtml)
+    </div>
+</article>

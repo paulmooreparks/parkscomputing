@@ -1,0 +1,14 @@
+@page "/forms/{name}"
+@model ParksComputing.Engine.Pages.SiteForms.FormModel
+@* A form on a page of its own, and where a refused submission comes back
+   to (Pages/SiteForms/Form.cshtml.cs). *@
+<article class="post-content site-form-page">
+    <h1>@(Model.Form.Title ?? "Form")</h1>
+    <div class="post-body">
+        @if (Model.Notice is not null)
+        {
+            <div class="notice danger site-form-notice" role="alert"><div class="notice-content"><div class="notice-body">@Html.Raw(Model.Notice)</div></div></div>
+        }
+        @Html.Raw(Model.FormHtml)
+    </div>
+</article>

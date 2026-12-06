@@ -342,6 +342,17 @@ public sealed class SiteShortcodes {
             }
         };
 
+        yield return new ShortcodeDef("form", ShortcodeKind.Block, "Form", "One of the site's forms, which a reader fills in and sends; its fields and where it is sent are in /etc/forms.xfer.",
+            "{{form:contact}}", new[] { new ShortcodeParam("name", "The form's name, as /etc/forms.xfer gives it.", true) }) {
+            Render = (c, ctx, at) => {
+                var name = Need(c, "name", 0, "a form's name");
+                var forms = ctx.Site.Forms ?? throw new ShortcodeProblem("This site has no forms.");
+                if (forms.Catalog.Problem is { } problem) { throw new ShortcodeProblem("/etc/forms.xfer cannot be used: " + problem + "."); }
+                var form = forms.Find(name) ?? throw new ShortcodeProblem("There is no form called " + name + " in /etc/forms.xfer.");
+                return ParksComputing.Engine.Forms.SiteForms.Html(form);
+            }
+        };
+
         yield return new ShortcodeDef("tagged", ShortcodeKind.Block, "Articles under a tag", "A list of the articles under a tag, as the tag's page lists them, kept current as articles are tagged.",
             "{{tagged:travel}}", new[] { new ShortcodeParam("tag", "The tag.", true) }) {
             Render = (c, ctx, at) => {
