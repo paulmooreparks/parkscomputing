@@ -25,7 +25,11 @@ public sealed class ResendMailer {
         _clients = clients; _options = options.Value; _logger = logger;
     }
 
-    public async Task<bool> SendAsync(string to, string subject, string text) {
+    public Task<bool> SendAsync(string to, string subject, string text) => SendAsync(to, subject, text, null);
+
+    /// <summary>Sends with a reply address of the caller's own, such as the
+    /// address a reader gave in a form, in place of EMAIL_REPLY_TO.</summary>
+    public async Task<bool> SendAsync(string to, string subject, string text, string? replyTo) {
         if (string.IsNullOrWhiteSpace(_options.ApiKey) || string.IsNullOrWhiteSpace(_options.From)) {
             _logger.LogWarning("Mail not sent: RESEND_API_KEY or EMAIL_FROM is not set");
             return false;
@@ -38,7 +42,7 @@ public sealed class ResendMailer {
                 to = new[] { to },
                 subject,
                 text,
-                reply_to = string.IsNullOrWhiteSpace(_options.ReplyTo) ? null : _options.ReplyTo
+                reply_to = !string.IsNullOrWhiteSpace(replyTo) ? replyTo : string.IsNullOrWhiteSpace(_options.ReplyTo) ? null : _options.ReplyTo
             })
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiKey);

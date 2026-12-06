@@ -31,9 +31,10 @@ public sealed class SiteMarkdown {
     private readonly string _webRoot;
     private readonly Lazy<HashSet<string>> _glyphs;
 
-    public SiteMarkdown(INavService nav, BookService books, IOptions<SiteOptions> site, IWebHostEnvironment env, SiteShortcodes shortcodes, EngineAssets? assets = null) {
+    public SiteMarkdown(INavService nav, BookService books, IOptions<SiteOptions> site, IWebHostEnvironment env, SiteShortcodes shortcodes, EngineAssets? assets = null, ParksComputing.Engine.Forms.SiteForms? forms = null) {
         _nav = nav; _books = books; _site = site.Value; _webRoot = env.WebRootPath;
         Shortcodes = shortcodes;
+        Forms = forms;
         Pipeline = new MarkdownPipelineBuilder()
             .UsePreciseSourceLocation()
             .UsePipeTables()
@@ -57,6 +58,8 @@ public sealed class SiteMarkdown {
 
     public MarkdownPipeline Pipeline { get; }
     public SiteShortcodes Shortcodes { get; }
+    /// <summary>The site's forms, for {{form}}; none where the host has none.</summary>
+    public ParksComputing.Engine.Forms.SiteForms? Forms { get; }
 
     /* === Rendering ====================================================== */
 
