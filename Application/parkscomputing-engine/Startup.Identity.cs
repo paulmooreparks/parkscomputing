@@ -124,6 +124,7 @@ public partial class Startup {
         services.AddHttpClient(ResendMailer.ClientName, c => c.Timeout = TimeSpan.FromSeconds(15));
         services.AddScoped<ResendMailer>();
         services.AddScoped<AdminSessions>();
+        services.AddScoped<ServerToolAccess>();
         services.AddScoped<MemberSessions>();
         services.AddSingleton<AccountWorkflow>();
         services.AddSingleton<StaffAccess>();

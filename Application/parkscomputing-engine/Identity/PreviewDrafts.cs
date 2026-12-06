@@ -54,15 +54,20 @@ public sealed class PreviewController : ControllerBase {
     private readonly PreviewDrafts _drafts;
     private readonly AdminOptions _options;
     private readonly AccountOptions _accounts;
+    private readonly ServerToolAccess _access;
 
-    public PreviewController(PreviewDrafts drafts, IOptions<AdminOptions> options, IOptions<AccountOptions> accounts) { _drafts = drafts; _options = options.Value; _accounts = accounts.Value; }
+    public PreviewController(PreviewDrafts drafts, IOptions<AdminOptions> options, IOptions<AccountOptions> accounts, ServerToolAccess access) {
+        _drafts = drafts; _options = options.Value; _accounts = accounts.Value; _access = access;
+    }
 
     public sealed record PreviewRequest(string? Path, string? Text);
 
     [HttpPost]
     [RequestSizeLimit(4 * 1024 * 1024)]
-    public IActionResult Make([FromBody] PreviewRequest body) {
-        if (!User.IsInRole(AdminOptions.Role)) {
+    public async Task<IActionResult> Make([FromBody] PreviewRequest body) {
+        // An admin, as before, and whoever has the Editor
+        // (Identity/ServerToolAccess.cs), whose session may not carry the role.
+        if (!User.IsInRole(AdminOptions.Role) && await _access.ForAsync(User) is null) {
             return NotFound();
         }
         var token = _drafts.Keep(body.Path ?? "", body.Text ?? "");

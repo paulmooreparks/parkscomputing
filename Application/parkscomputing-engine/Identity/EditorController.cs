@@ -33,18 +33,16 @@ namespace ParksComputing.Engine.Identity;
 public sealed class EditorController : ControllerBase {
     private readonly EditorDocument _doc;
     private readonly SiteMarkdown _md;
-    private readonly UserManager<IdentityUser> _users;
-    private readonly AdminSessions _sessions;
+    private readonly ServerToolAccess _access;
 
-    public EditorController(EditorDocument doc, SiteMarkdown md, UserManager<IdentityUser> users, AdminSessions sessions) {
-        _doc = doc; _md = md; _users = users; _sessions = sessions;
+    public EditorController(EditorDocument doc, SiteMarkdown md, ServerToolAccess access) {
+        _doc = doc; _md = md; _access = access;
     }
 
-    private async Task<bool> AdminAsync() {
-        if (!User.IsInRole(AdminOptions.Role)) { return false; }
-        var me = await _users.GetUserAsync(User);
-        return me is not null && await _sessions.MaySignInAsync(me);
-    }
+    /* Whoever may use the Editor: the admin with the server's tools, and
+       on a brochure site an Admin with the pages (Identity/ServerToolAccess.cs).
+       Nothing here reads or writes a file: it renders the text it is sent. */
+    private async Task<bool> AdminAsync() => await _access.ForAsync(User) is not null;
 
     public sealed record DocumentRequest(string? Text, string? Slug);
     public sealed record SerializeRequest(List<JsonObject>? Nodes);
