@@ -191,6 +191,7 @@
                     <a href="@(tools ? "/admin/pages/editor?file=" + Uri.EscapeDataString("/wwwroot/" + editPath) : "/admin/pages/edit?file=" + Uri.EscapeDataString(editPath))">Edit this page</a>
                 }
                 <a href="/admin/pages" aria-current="@(path.StartsWith("/admin/pages", StringComparison.OrdinalIgnoreCase) ? "page" : null)">All pages</a>
+                <a href="/admin/pages/menu" aria-current="@(path.StartsWith("/admin/pages/menu", StringComparison.OrdinalIgnoreCase) ? "page" : null)">Menu</a>
                 @if (tools)
                 {
                     <a href="/admin/pages/files">Files</a>
