@@ -54,6 +54,8 @@ public static class McpSetup {
         "in an HTML page's head, or else the page's first picture, or else the image and image-alt on the root of sitenav.xfer (best at 1200 by 630). " +
         "A page with unlisted: true in its front matter (or a noindex robots meta in an HTML page's head) is reached only by its own address: " +
         "it is left out of llms.txt and the sitemap and asks search engines not to index it. " +
+        "A Markdown page with faq: true in its front matter is a page of questions: each second-level heading is a question and the text under it " +
+        "is its answer, and the site gives them to search engines as FAQPage structured data, so no copy of them is written by hand. " +
         "The applet tools list what the site's applets publish " +
         "and run their pure actions (such as rolling dice, solving a sudoku or drawing a barcode) on the server; actions that need a window " +
         "or a person need the super-user's open desktop, which is not available yet.";

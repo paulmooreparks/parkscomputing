@@ -13,8 +13,10 @@ namespace ParksComputing.Engine.Pages.Services;
 /// <summary>A page as an AI reader or a search engine gets it: its title,
 /// description, when it was written and last changed, the picture that
 /// stands for it in a link preview (the one it chooses, or else its first)
-/// with that picture's alt text, and its Markdown body.</summary>
-public sealed record MarkdownPage(string Slug, string Title, string? Description, DateTime? Date, DateTime Modified, string? Image, string Body, string? ImageAlt = null, bool Unlisted = false) {
+/// with that picture's alt text, and its Markdown body. Faq holds the
+/// questions and answers of a page whose front matter says faq: true
+/// (FaqData), and is null for any other page.</summary>
+public sealed record MarkdownPage(string Slug, string Title, string? Description, DateTime? Date, DateTime Modified, string? Image, string Body, string? ImageAlt = null, bool Unlisted = false, IReadOnlyList<FaqItem>? Faq = null) {
     /// <summary>The description, or else the page's opening words, for a
     /// page that gives none.</summary>
     public string Summary {
@@ -151,8 +153,13 @@ public sealed class MarkdownPages {
         var alt = string.IsNullOrWhiteSpace(chosen) ? (first.Success ? first.Groups["alt"].Value : null) : fields.GetValueOrDefault("image-alt");
         return new MarkdownPage(slug, title.Length > 0 ? title : slug, fields.GetValueOrDefault("description"), date, modified,
             image, body, string.IsNullOrWhiteSpace(alt) ? null : alt,
-            fields.GetValueOrDefault("unlisted") is { } u && (u.Equals("true", StringComparison.OrdinalIgnoreCase) || u.Equals("yes", StringComparison.OrdinalIgnoreCase)));
+            Yes(fields.GetValueOrDefault("unlisted")),
+            Yes(fields.GetValueOrDefault("faq")) && FaqData.From(body) is { Count: > 0 } faq ? faq : null);
     }
+
+    /// <summary>Whether a front matter setting is switched on.</summary>
+    private static bool Yes(string? value) =>
+        value is not null && (value.Equals("true", StringComparison.OrdinalIgnoreCase) || value.Equals("yes", StringComparison.OrdinalIgnoreCase));
 
     private static MarkdownPage? FromHtml(string slug, string raw, DateTime written) {
         var doc = new HtmlDocument();

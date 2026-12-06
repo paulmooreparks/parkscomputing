@@ -196,6 +196,20 @@ public class LlmsTxtTests {
     }
 
     [TestMethod]
+    public void APageOfQuestionsGivesThemAsDataOnlyWhenItsFrontMatterAsks() {
+        var (pages, content, _) = Site();
+        File.WriteAllText(Path.Combine(content, "faq.md"), "---\ntitle: Questions\nfaq: true\n---\n# Questions\n\n## Is it free?\n\nThe first call is.\n");
+        File.WriteAllText(Path.Combine(content, "plain.md"), "---\ntitle: Plain\n---\n## Is it free?\n\nThe first call is.\n");
+        File.WriteAllText(Path.Combine(content, "empty.md"), "---\ntitle: Empty\nfaq: true\n---\nNo headings here.\n");
+        var faq = pages.Load("faq")!.Faq;
+        Assert.IsNotNull(faq);
+        Assert.AreEqual("Is it free?", faq![0].Question);
+        Assert.AreEqual("The first call is.", faq[0].Answer);
+        Assert.IsNull(pages.Load("plain")!.Faq);
+        Assert.IsNull(pages.Load("empty")!.Faq);
+    }
+
+    [TestMethod]
     public void AnUnlistedPageIsReadableAndIsLeftOutOfLlmsTxtAndTheSitemap() {
         var (pages, content, _) = Site();
         File.WriteAllText(Path.Combine(content, "intake.md"), "---\ntitle: Intake\nunlisted: true\n---\nTerms.\n");
