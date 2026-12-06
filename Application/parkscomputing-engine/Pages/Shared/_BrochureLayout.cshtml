@@ -137,6 +137,25 @@
             @* Written whole: Razor would encode the + in the type. *@
             @Html.Raw("<script type=\"application/ld+json\">" + articleJson + "</script>")
         }
+        @if (mdPage.Faq is { Count: > 0 } faq)
+        {
+            @* A page of questions and answers (faq: true in its front matter)
+               as structured data, made from the page's own headings and text
+               (Pages/Services/FaqData.cs). *@
+            var faqData = new Dictionary<string, object?> {
+                ["@context"] = "https://schema.org",
+                ["@type"] = "FAQPage",
+                ["url"] = pageUrl,
+                ["mainEntity"] = faq.Select(q => new Dictionary<string, object?> {
+                    ["@type"] = "Question",
+                    ["name"] = q.Question,
+                    ["acceptedAnswer"] = new Dictionary<string, object?> { ["@type"] = "Answer", ["text"] = q.Answer }
+                }).ToList()
+            };
+            var faqJson = System.Text.Json.JsonSerializer.Serialize(faqData,
+                new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("</", "<\\/");
+            @Html.Raw("<script type=\"application/ld+json\">" + faqJson + "</script>")
+        }
         <link rel="alternate" type="text/markdown" href="@MarkdownExport.MarkdownUrlOf(mdPage.Slug)" title="This page as Markdown" />
     }
     <link rel="alternate" type="text/plain" href="/llms.txt" title="This site for AI readers" />
