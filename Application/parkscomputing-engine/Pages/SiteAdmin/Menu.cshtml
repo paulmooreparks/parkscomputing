@@ -1,0 +1,119 @@
+@page "/admin/pages/menu"
+@model ParksComputing.Engine.Pages.SiteAdmin.MenuModel
+@using ParksComputing.Engine.Pages.Services
+@inject MarkdownPages SiteMarkdown
+@{
+    ViewData["Title"] = "Menu";
+}
+@* The menu as lists. Every change is a small form of its own that works
+   without script: a name and Rename, Up, Down, Remove, and for a page with
+   no entry, a name, a list and Add. A button that could do nothing (Up on
+   the first entry, Remove on an entry that holds a list) is not drawn. *@
+<partial name="_AdminBar" model="Model" />
+<style>
+    .site-menu-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--surface-alt); }
+    .site-menu-row form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
+    .site-menu-name { flex: 1 1 22rem; }
+    .site-menu-name .form-input { flex: 1 1 12rem; min-width: 0; }
+    .site-menu-moves { display: flex; gap: var(--space-2); }
+    .site-menu-list { list-style: none; padding: 0 !important; margin: 0 0 var(--space-5); }
+    .site-menu-list li { max-width: none; }
+</style>
+<h1>Menu</h1>
+<p>These are the links at the top of every page, in order. Changing the menu never changes or deletes a page: a page taken out of the menu stays on the site at its own address.</p>
+@if (Model.Message is not null)
+{
+    <div class="notice @(Model.Saved ? "positive" : "warn") site-admin-message" role="status">
+        <div class="notice-content"><p class="notice-body">@Model.Message</p></div>
+    </div>
+}
+@if (!Model.Editable)
+{
+    <div class="notice warn site-admin-message" role="status">
+        <div class="notice-content"><p class="notice-body">The menu file has something this page can’t change safely, so it shows nothing to edit. The super-user can open sitenav.xfer in the Editor.</p></div>
+    </div>
+}
+@foreach (var list in Model.Lists)
+{
+    <h2>@Model.HeadingOf(list)</h2>
+    @if (list.Key != SiteNavDocument.Top)
+    {
+        <p>The pages under “@list.Title”@(list.Feed ? ", newest first. The first few also show in the Recent list beside each page." : ".")</p>
+    }
+    <ul class="site-menu-list">
+        @foreach (var e in list.Entries)
+        {
+            var label = Model.NameOf(e);
+            var field = "name-" + list.Key + "-" + e.Index;
+            <li class="site-menu-row">
+                <form method="post" class="site-menu-name">
+                    <input type="hidden" name="Version" value="@Model.Version" />
+                    <input type="hidden" name="List" value="@list.Key" />
+                    <input type="hidden" name="Index" value="@e.Index" />
+                    <label class="visually-hidden" for="@field">Name in the menu</label>
+                    <input class="form-input" id="@field" name="Title" value="@label" maxlength="@SiteNavDocument.MaxTitle" required />
+                    <button class="btn btn-sm" type="submit" asp-page-handler="Rename">Rename</button>
+                </form>
+                <form method="post" class="site-menu-moves">
+                    <input type="hidden" name="Version" value="@Model.Version" />
+                    <input type="hidden" name="List" value="@list.Key" />
+                    <input type="hidden" name="Index" value="@e.Index" />
+                    @if (e.Index > 0)
+                    {
+                        <button class="btn btn-sm" type="submit" asp-page-handler="Up" aria-label="Move @label up">Up</button>
+                    }
+                    @if (e.Index < list.Entries.Count - 1)
+                    {
+                        <button class="btn btn-sm" type="submit" asp-page-handler="Down" aria-label="Move @label down">Down</button>
+                    }
+                    @if (!e.HasList && !(list.Key == SiteNavDocument.Top && Model.Lists.Any(l => l.Key == "in-" + e.Index)))
+                    {
+                        <button class="btn btn-sm" type="submit" asp-page-handler="Remove" aria-label="Remove @label from the menu">Remove</button>
+                    }
+                </form>
+                @if (e.Slug is not null && e.Url is null)
+                {
+                    <a href="@SiteMarkdown.PageUrlOf(e.Slug)">View</a>
+                }
+            </li>
+        }
+    </ul>
+}
+@if (Model.Editable)
+{
+    <h2>Pages not in the menu</h2>
+    @if (Model.Loose.Count == 0)
+    {
+        <p>Every page is in the menu.</p>
+    }
+    else
+    {
+        <p>These pages are on the site and reached by links from other pages. Give one a short name and add it to a list to put it in the menu.</p>
+        <ul class="site-menu-list">
+            @foreach (var p in Model.Loose)
+            {
+                var field = "add-" + p.Slug;
+                <li class="site-menu-row">
+                    <form method="post" class="site-menu-name">
+                        <input type="hidden" name="Version" value="@Model.Version" />
+                        <input type="hidden" name="Slug" value="@p.Slug" />
+                        <label class="visually-hidden" for="@field">Name in the menu for @p.Title</label>
+                        <input class="form-input" id="@field" name="Title" value="@(p.Title.Length <= SiteNavDocument.MaxTitle ? p.Title : p.Title[..SiteNavDocument.MaxTitle])" maxlength="@SiteNavDocument.MaxTitle" required />
+                        <label class="visually-hidden" for="@(field)-list">List to add it to</label>
+                        <span class="form-select-wrap">
+                            <select class="form-select" id="@(field)-list" name="List">
+                                @foreach (var list in Model.Lists)
+                                {
+                                    <option value="@list.Key">@Model.HeadingOf(list)</option>
+                                }
+                            </select>
+                        </span>
+                        <button class="btn btn-sm" type="submit" asp-page-handler="Add">Add</button>
+                    </form>
+                    <span class="site-admin-file">@p.Slug</span>
+                    <a href="@SiteMarkdown.PageUrlOf(p.Slug)">View</a>
+                </li>
+            }
+        </ul>
+    }
+}

@@ -27,7 +27,8 @@
 </style>
 <div class="site-admin-bar">
     <nav class="site-admin-crumbs" aria-label="Editing">
-        <a href="/admin/pages" aria-current="@(Context.Request.Path.StartsWithSegments("/admin/pages") && ViewData["Crumb"] is null ? "page" : null)">Pages</a>
+        <a href="/admin/pages" aria-current="@(Context.Request.Path.StartsWithSegments("/admin/pages") && !Context.Request.Path.StartsWithSegments("/admin/pages/menu") && ViewData["Crumb"] is null ? "page" : null)">Pages</a>
+        <a href="/admin/pages/menu" aria-current="@(Context.Request.Path.StartsWithSegments("/admin/pages/menu") ? "page" : null)">Menu</a>
         <a href="/admin/stats" aria-current="@(Context.Request.Path.StartsWithSegments("/admin/stats") ? "page" : null)">Visits</a>
         @if (ViewData["Crumb"] is string crumb)
         {

@@ -68,6 +68,12 @@ public sealed class SiteEditor {
     public EditableFile? Find(string? path, bool superuser) =>
         path is null ? null : Files(superuser).FirstOrDefault(f => string.Equals(f.Path, path, StringComparison.Ordinal));
 
+    /// <summary>The navigation file for the Menu page (Pages/SiteAdmin/Menu.cshtml),
+    /// which changes only its lists of entries and so is open to an Admin,
+    /// who may not edit the file's text; null when the site has none.</summary>
+    public EditableFile? MenuFile() =>
+        File.Exists(Path.Combine(Root, "sitenav.xfer")) ? new EditableFile("sitenav.xfer", "Navigation (sitenav.xfer)", "Site files", true) : null;
+
     private string FullOf(EditableFile f) => ServerFiles.Resolve(Root, f.Path) ?? throw new InvalidOperationException("The file is outside the site.");
 
     private static string VersionOf(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes))[..16].ToLowerInvariant();
