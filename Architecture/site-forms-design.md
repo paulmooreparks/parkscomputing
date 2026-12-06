@@ -53,7 +53,9 @@ A page that holds a form is sometimes one a practice sends to a client by link, 
 
 ## What a reader meets
 
-The form is plain HTML that posts to `/forms/name`, so it works without scripts. The same form is also a page of its own at `/forms/name`. A submission that is sent leads to `/forms/name/sent`, which shows the form's `sent` words and nothing of what was sent, so reloading that page sends nothing twice. A submission with a mistake comes back on `/forms/name` with what was entered and a message under each field that needs another look.
+The form is plain HTML that posts to `/forms/name`, so it works without scripts. A submission that is sent leads to `/forms/name/sent`, which shows the form's `sent` words and nothing of what was sent, so reloading that page sends nothing twice.
+
+A submission with a mistake comes back as the page it was sent from, with everything else that page says and with what was entered, a message under each field that needs another look, and the first of those fields in focus. A form is often read together with the text above it, such as the terms a tick box agrees to, so it never comes back without that text. The form carries its page's slug in a hidden field for this, and the server uses it only when that page does hold the form. `/forms/name` is where forms post and is no page to visit: a GET answers 404.
 
 When the email cannot be sent, the reader is told so, keeps what they wrote, and sees the form's `failed` words. Nothing is queued for a later try, because a queue would be a store of what readers wrote.
 

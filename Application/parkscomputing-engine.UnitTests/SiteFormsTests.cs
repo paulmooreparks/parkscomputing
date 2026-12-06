@@ -113,6 +113,10 @@ public class SiteFormsTests {
         StringAssert.Contains(html, "action=\"/forms/contact\"");
         StringAssert.Contains(html, "value=\"&lt;b&gt;&quot;Ada&quot;\"");
         StringAssert.Contains(html, "&lt;/textarea&gt;&lt;script&gt;</textarea>");
+        StringAssert.Contains(html, "id=\"form-contact-email\" name=\"email\" required autofocus");
+        Assert.IsFalse(html.Contains("name=\"" + SiteForms.PageField + "\""));
+        StringAssert.Contains(SiteForms.Html(form, page: "contact"), "<input type=\"hidden\" name=\"form-page\" value=\"contact\" />");
+        Assert.IsFalse(SiteForms.Html(form, page: "contact").Contains("autofocus"));
         StringAssert.Contains(html, "aria-invalid=\"true\" aria-describedby=\"form-contact-email-error\"");
         StringAssert.Contains(html, "<div hidden>");
         StringAssert.Contains(html, "name=\"" + SiteForms.TrapField + "\"");

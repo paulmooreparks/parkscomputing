@@ -349,7 +349,12 @@ public sealed class SiteShortcodes {
                 var forms = ctx.Site.Forms ?? throw new ShortcodeProblem("This site has no forms.");
                 if (forms.Catalog.Problem is { } problem) { throw new ShortcodeProblem("/etc/forms.xfer cannot be used: " + problem + "."); }
                 var form = forms.Find(name) ?? throw new ShortcodeProblem("There is no form called " + name + " in /etc/forms.xfer.");
-                return ParksComputing.Engine.Forms.SiteForms.Html(form);
+                /* The page's own slug goes with the form, so a refused submission
+                   comes back on this page; an included page's form says the page it is shown on. */
+                var page = ctx.Including.Count > 0 ? ctx.Including[0] : ctx.Slug;
+                return ctx.FormReturn is { } back && back.Name == name
+                    ? ParksComputing.Engine.Forms.SiteForms.Html(form, back.Values, back.Errors, page, back.NoticeHtml)
+                    : ParksComputing.Engine.Forms.SiteForms.Html(form, page: page);
             }
         };
 

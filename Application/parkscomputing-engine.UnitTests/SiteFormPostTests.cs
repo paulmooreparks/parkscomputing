@@ -33,6 +33,15 @@ public class SiteFormPostTests {
         }
     }
 
+    private sealed class Env : Microsoft.AspNetCore.Hosting.IWebHostEnvironment {
+        public string WebRootPath { get; set; } = "";
+        public Microsoft.Extensions.FileProviders.IFileProvider WebRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider();
+        public string ApplicationName { get; set; } = "test";
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider();
+        public string ContentRootPath { get; set; } = "";
+        public string EnvironmentName { get; set; } = "Test";
+    }
+
     private sealed class Nav : INavService {
         public NavNode GetRoot() => new() { Title = "Example", Name = "Example Practice" };
         public NavNode GetNavNode(string slug) => null;
@@ -54,7 +63,7 @@ public class SiteFormPostTests {
         limits ??= new FormLimits();
         var mailer = new ResendMailer(mail, Options.Create(new EmailOptions { ApiKey = "dummy-api-key", From = "site@example.test", ReplyTo = "owner@example.test" }), NullLogger<ResendMailer>.Instance);
         var model = new FormModel(new SiteForms(Options.Create(new AdminOptions { EtcRoot = etc }), new FileCache()), limits, mailer,
-            SiteMarkdownTests.SiteForTests(), new Nav(), Options.Create(new SiteOptions { TimeZone = "Asia/Singapore" }), NullLogger<FormModel>.Instance);
+            SiteMarkdownTests.SiteForTests(), new MarkdownPages(new Env { WebRootPath = etc }, new Nav(), Options.Create(new SiteOptions()), new FileCache()), new Nav(), Options.Create(new SiteOptions { TimeZone = "Asia/Singapore" }), NullLogger<FormModel>.Instance);
         var http = new DefaultHttpContext();
         http.Request.Method = "POST";
         http.Request.Form = new FormCollection(form);
@@ -100,8 +109,8 @@ public class SiteFormPostTests {
         var (model, mail, _) = Make(form);
         Assert.IsInstanceOfType(await model.OnPostAsync("contact"), typeof(PageResult));
         Assert.AreEqual(0, mail.Sent.Count);
-        StringAssert.Contains(model.FormHtml, "value=\"Ada Lovelace\"");
-        StringAssert.Contains(model.FormHtml, "This doesn&#39;t look like an email address.");
+        StringAssert.Contains(model.BodyHtml, "value=\"Ada Lovelace\"");
+        StringAssert.Contains(model.BodyHtml, "This doesn&#39;t look like an email address.");
         Assert.IsNotNull(model.Notice);
     }
 
@@ -112,7 +121,7 @@ public class SiteFormPostTests {
         Assert.AreEqual(503, model.HttpContext.Response.StatusCode);
         StringAssert.Contains(model.Notice, "could not be sent");
         StringAssert.Contains(model.Notice, "Please phone instead.");
-        StringAssert.Contains(model.FormHtml, "please call me.</textarea>");
+        StringAssert.Contains(model.BodyHtml, "please call me.</textarea>");
     }
 
     [TestMethod]
@@ -132,7 +141,7 @@ public class SiteFormPostTests {
     public async Task AFormThatIsNotDefinedIsNotFound() {
         var (model, mail, _) = Make(Good());
         Assert.IsInstanceOfType(await model.OnPostAsync("intake"), typeof(NotFoundResult));
-        Assert.IsInstanceOfType(model.OnGet("intake"), typeof(NotFoundResult));
+        Assert.IsInstanceOfType(model.OnGet(), typeof(NotFoundResult));
         Assert.AreEqual(0, mail.Sent.Count);
     }
 }
