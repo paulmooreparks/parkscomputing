@@ -1,0 +1,11 @@
+@page "/admin/pages/{tool}"
+@model ParksComputing.Engine.Pages.SiteAdmin.ToolModel
+@{
+    Layout = "_BrochureToolLayout";
+    ViewData["Title"] = Model.Title;
+    ViewData["Tool"] = Model.Tool;
+    ViewData["HomeName"] = Model.HomeName;
+}
+@* A brochure site's Editor or Files, the same applet a desktop site opens
+   in a window, here filling the page (Pages/Shared/_BrochureToolLayout.cshtml). *@
+<div class="site-tool-applet" data-applet="@Model.Tool" data-applet-fit="fill" aria-label="@Model.Title"></div>

@@ -53,8 +53,9 @@ public sealed class PreviewDrafts {
 public sealed class PreviewController : ControllerBase {
     private readonly PreviewDrafts _drafts;
     private readonly AdminOptions _options;
+    private readonly AccountOptions _accounts;
 
-    public PreviewController(PreviewDrafts drafts, IOptions<AdminOptions> options) { _drafts = drafts; _options = options.Value; }
+    public PreviewController(PreviewDrafts drafts, IOptions<AdminOptions> options, IOptions<AccountOptions> accounts) { _drafts = drafts; _options = options.Value; _accounts = accounts.Value; }
 
     public sealed record PreviewRequest(string? Path, string? Text);
 
@@ -69,6 +70,9 @@ public sealed class PreviewController : ControllerBase {
             return BadRequest(new { ok = false, error = "Only an article's source under /wwwroot/content can be previewed." });
         }
         // ?frame renders the page without the site's chrome, as a window does.
-        return Ok(new { ok = true, url = $"{_options.PublicOrigin.TrimEnd('/')}/preview/{token}?frame" });
+        // The site with accounts is one origin, its own; only a site split
+        // into an edit origin and a public one says where the public one is.
+        var origin = _accounts.Enabled ? _accounts.Origin : _options.PublicOrigin;
+        return Ok(new { ok = true, url = $"{origin.TrimEnd('/')}/preview/{token}?frame" });
     }
 }
