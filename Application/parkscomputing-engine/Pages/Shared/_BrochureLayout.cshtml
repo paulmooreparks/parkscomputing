@@ -9,7 +9,7 @@
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @inject ParksComputing.Engine.Identity.StaffAccess StaffCheck
 @inject SiteEditor SiteFiles
-@inject ParksComputing.Engine.Identity.AccountMenu AccountMenu
+@inject ParksComputing.Engine.Identity.ServerToolAccess ToolAccess
 @* A brochure site's layout (Pages/Services/SiteOptions.cs), which
    BrochureLayoutExpander gives every page that asks for _Layout: the
    classic view only, with no window view, applets, menus of commands or
@@ -166,9 +166,10 @@
             && ViewData["Draft"] is not true
             && await StaffCheck.AllowedAsync(User, confirmed: false);
         string? editPath = null;
-        // The super-user has the Editor and Files (Pages/SiteAdmin/Tool.cshtml),
-        // which work over the server's tools.
-        bool tools = staff && (await AccountMenu.StateAsync(Context)).ServerTools;
+        // The staff have the Editor and Files (Pages/SiteAdmin/Tool.cshtml):
+        // the super-user over the whole server, an Admin over the pages and
+        // pictures (Identity/ServerToolAccess.cs).
+        bool tools = staff && await ToolAccess.ForAsync(User) is not null;
         if (staff && !workspace && mdSlug is not null) {
             var superuser = await StaffCheck.SuperuserAsync(User, confirmed: false);
             editPath = new[] { ".md", ".html" }.Select(ext => "content/" + mdSlug + ext)
