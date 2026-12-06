@@ -196,6 +196,22 @@ public class LlmsTxtTests {
     }
 
     [TestMethod]
+    public void AnUnlistedPageIsReadableAndIsLeftOutOfLlmsTxtAndTheSitemap() {
+        var (pages, content, _) = Site();
+        File.WriteAllText(Path.Combine(content, "intake.md"), "---\ntitle: Intake\nunlisted: true\n---\nTerms.\n");
+        File.WriteAllText(Path.Combine(content, "old.html"), "<html><head><title>Old</title><meta name=\"robots\" content=\"noindex, follow\"></head><body><p>Old terms.</p></body></html>");
+        Assert.IsTrue(pages.IsReadable("intake"));
+        Assert.IsTrue(pages.Load("intake")!.Unlisted);
+        Assert.IsTrue(pages.Load("old")!.Unlisted);
+        Assert.IsFalse(pages.Load("contact")!.Unlisted);
+        var llms = pages.LlmsTxt("https://example.com");
+        var sitemap = pages.SitemapXml("https://example.com");
+        Assert.IsFalse(llms.Contains("intake") || llms.Contains("old.md"));
+        Assert.IsFalse(sitemap.Contains("intake") || sitemap.Contains("/old"));
+        StringAssert.Contains(sitemap, "contact");
+    }
+
+    [TestMethod]
     public void AnEditToTheSectionShowsAtOnceAndDeletingItRemovesIt() {
         var (pages, content, _) = Site();
         var file = Path.Combine(content, MarkdownPages.LlmsSectionFile);
