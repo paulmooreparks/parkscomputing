@@ -105,6 +105,8 @@ public sealed class EditOriginGate {
         // A brochure site's staff workspace: its pages and site files
         // (Pages/Admin/Pages). Elsewhere the staff edit the site with the
         // server's tools below.
+        // Its Editor and Files pages (Pages/SiteAdmin/Tool.cshtml) are among
+        // them, at /admin/pages/editor and /admin/pages/files.
         bool workspace = _accounts.StaffEnabled && _site.Brochure &&
             (path.StartsWithSegments("/admin/pages", StringComparison.OrdinalIgnoreCase) || path.StartsWithSegments("/admin/stats", StringComparison.OrdinalIgnoreCase));
         // The server's own tools, which Terminal, Files and the Editor use

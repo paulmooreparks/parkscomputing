@@ -1,0 +1,88 @@
+@using ParksComputing.Engine.Pages.Services
+@inject INavService Nav
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@* The layout of a brochure site's Editor and Files pages
+   (Pages/SiteAdmin/Tool.cshtml). A brochure site's own layout is a reading
+   page with no applets; this one is a bar of the staff's places and one
+   applet filling the rest of the window. The scripts are the ones a desktop
+   site's layout gives its applets, without the window view. Only the
+   super-user is served this page. *@
+@{
+    var tool = ViewData["Tool"] as string ?? "";
+    var siteName = Nav.GetRoot().Title;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="request-verification-token" content="@Antiforgery.GetAndStoreTokens(Context).RequestToken" />
+    @* js/sitefs.js mounts the server's roots from this API, and
+       js/applets.js gives the Editor and Files these pages as their own. A
+       change asks for a passkey tap through window.pcAdmin.confirm, which
+       js/accounts.js supplies. *@
+    <meta name="pc-fs-mount" content="/api/admin/fs" />
+    <meta name="pc-applet-pages" content="/admin/pages/" />
+    <meta name="pc-admin-name" content="@(ViewData["HomeName"] as string)" />
+    <title>@ViewData["Title"] · @siteName</title>
+    <script src="~/pudl/pudl-theme.js" asp-append-version="true"></script>
+    <link rel="stylesheet" href="~/pudl/pudl.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/window-bar.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/account.css" asp-append-version="true" />
+    <style>
+        html, body { height: 100%; margin: 0; }
+        body.site-tool { display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
+        .site-tool-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-2) var(--space-4);
+            background: var(--surface-alt); border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
+        .site-tool-name { font-weight: 700; margin-right: auto; }
+        .site-tool-bar form { margin: 0; }
+        .site-tool-main { flex: 1 1 auto; min-height: 0; display: flex; }
+        .site-tool-applet { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+    </style>
+</head>
+<body class="site-tool">
+    <nav class="site-tool-bar" aria-label="Staff">
+        <span class="site-tool-name">@siteName</span>
+        <a href="/">The site</a>
+        <a href="/admin/pages/files" aria-current="@(tool == "files" ? "page" : null)">Files</a>
+        <a href="/admin/pages/editor" aria-current="@(tool == "editor" ? "page" : null)">Editor</a>
+        <a href="/admin/pages">All pages</a>
+        <a href="/admin/stats">Visits</a>
+        <a href="/account">Your account</a>
+        <form method="post" action="/account/signout">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="returnUrl" value="/" />
+            <button class="btn btn-sm" type="submit">Sign out</button>
+        </form>
+    </nav>
+    <main class="site-tool-main">
+        @RenderBody()
+    </main>
+    <script src="~/js/accounts.js" defer asp-append-version="true"></script>
+    <script src="~/js/continuity.js" asp-append-version="true"></script>
+    <script src="~/js/snapshot.js" asp-append-version="true"></script>
+    <script src="~/js/window-bar.js" asp-append-version="true"></script>
+    <script src="~/pudl/pudl-menu.js" defer asp-append-version="true"></script>
+    <script src="~/pudl/pudl-commands.js" defer asp-append-version="true"></script>
+    <script src="~/pudl/pudl-toolbar.js" defer asp-append-version="true"></script>
+    <script src="~/pudl/pudl-applets.js" defer asp-append-version="true"></script>
+    <script src="~/js/pudl-host-kit.js" defer asp-append-version="true"></script>
+    <script src="~/js/applets.js" defer asp-append-version="true"></script>
+    <script src="/applets/registry.js" defer></script>
+    <script src="~/pudl/pudl-actions.js" defer asp-append-version="true"></script>
+    <script src="~/js/site-actions.js" defer asp-append-version="true"></script>
+    <script src="~/pudl/pudl-menubar.js" defer asp-append-version="true"></script>
+    <script src="~/js/commands.js" defer asp-append-version="true"></script>
+    <script src="~/pudl/pudl-dialog.js" defer asp-append-version="true"></script>
+    <script src="~/pudl/pudl-tooltip.js" defer asp-append-version="true"></script>
+    <script src="~/pudl/pudl-tabs.js" defer asp-append-version="true"></script>
+    <script src="~/pudl/pudl-tree.js" defer asp-append-version="true"></script>
+    <script src="~/pudl/pudl-split.js" defer asp-append-version="true"></script>
+    <script src="~/pudl/pudl-grid.js" defer asp-append-version="true"></script>
+    <script src="~/pudl/pudl-fields.js" defer asp-append-version="true"></script>
+    <script src="~/pudl/pudl-combo.js" defer asp-append-version="true"></script>
+    <script src="~/pudl/pudl-code.js" defer asp-append-version="true"></script>
+</body>
+</html>

@@ -9,6 +9,7 @@
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @inject ParksComputing.Engine.Identity.StaffAccess StaffCheck
 @inject SiteEditor SiteFiles
+@inject ParksComputing.Engine.Identity.AccountMenu AccountMenu
 @* A brochure site's layout (Pages/Services/SiteOptions.cs), which
    BrochureLayoutExpander gives every page that asks for _Layout: the
    classic view only, with no window view, applets, menus of commands or
@@ -165,6 +166,9 @@
             && ViewData["Draft"] is not true
             && await StaffCheck.AllowedAsync(User, confirmed: false);
         string? editPath = null;
+        // The super-user has the Editor and Files (Pages/SiteAdmin/Tool.cshtml),
+        // which work over the server's tools.
+        bool tools = staff && (await AccountMenu.StateAsync(Context)).ServerTools;
         if (staff && !workspace && mdSlug is not null) {
             var superuser = await StaffCheck.SuperuserAsync(User, confirmed: false);
             editPath = new[] { ".md", ".html" }.Select(ext => "content/" + mdSlug + ext)
@@ -184,9 +188,14 @@
                 <span class="staff-bar-label">Signed in as @(User.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value ?? "staff")</span>
                 @if (editPath is not null)
                 {
-                    <a href="/admin/pages/edit?file=@Uri.EscapeDataString(editPath)">Edit this page</a>
+                    <a href="@(tools ? "/admin/pages/editor?file=" + Uri.EscapeDataString("/wwwroot/" + editPath) : "/admin/pages/edit?file=" + Uri.EscapeDataString(editPath))">Edit this page</a>
                 }
                 <a href="/admin/pages" aria-current="@(path.StartsWith("/admin/pages", StringComparison.OrdinalIgnoreCase) ? "page" : null)">All pages</a>
+                @if (tools)
+                {
+                    <a href="/admin/pages/files">Files</a>
+                    <a href="/admin/pages/editor">Editor</a>
+                }
                 <a href="/admin/stats" aria-current="@(path.StartsWith("/admin/stats", StringComparison.OrdinalIgnoreCase) ? "page" : null)">Visits</a>
                 <a href="/account" aria-current="@(path.StartsWith("/account", StringComparison.OrdinalIgnoreCase) ? "page" : null)">Your account</a>
                 <form method="post" action="/account/signout">
