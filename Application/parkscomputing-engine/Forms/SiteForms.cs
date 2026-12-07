@@ -22,18 +22,43 @@ namespace ParksComputing.Engine.Forms;
 public sealed class FormField {
     [XferPropertyName("name")] public string? Name { get; set; }
     [XferPropertyName("label")] public string? Label { get; set; }
-    /// <summary>text, email, tel, textarea or checkbox; text unless given.</summary>
+    /// <summary>text, email, tel, textarea, checkbox or hidden; text unless
+    /// given. A hidden field is filled from the page address's query value
+    /// of the same name, such as ?invite=, and takes only a code's
+    /// characters (SiteForms.IsCode).</summary>
     [XferPropertyName("type")] public string? Type { get; set; }
     [XferPropertyName("required")] public bool Required { get; set; }
-    /// <summary>The most characters it takes; 200 unless given, 4,000 for a textarea.</summary>
+    /// <summary>The most characters it takes; 200 unless given, 4,000 for a
+    /// textarea, 64 for a hidden field.</summary>
     [XferPropertyName("max")] public int Max { get; set; }
+    /// <summary>For a hidden field, the exact number of characters a code
+    /// has, such as 22 for PFO's invitation codes; any up to max unless given.</summary>
+    [XferPropertyName("length")] public int Length { get; set; }
     /// <summary>A line of help under the field.</summary>
     [XferPropertyName("help")] public string? Help { get; set; }
     /// <summary>A checkbox's own wording, beside its box.</summary>
     [XferPropertyName("text")] public string? Text { get; set; }
 
     public string Kind => string.IsNullOrWhiteSpace(Type) ? "text" : Type!;
-    public int Limit => Max > 0 ? Max : Kind == "textarea" ? 4000 : 200;
+    public int Limit => Max > 0 ? Max : Kind switch { "textarea" => 4000, "hidden" => 64, _ => 200 };
+}
+
+/// <summary>Where a form's submissions go when they go to Padma's practice
+/// system, PFO, instead of by email (front-office
+/// docs/design/site-forms-into-pfo.md): its address, the file holding the
+/// key that signs each request, and the kind of form PFO takes it as.</summary>
+public sealed class PfoDestination {
+    /// <summary>The submission route's full address, such as
+    /// http://pfo-practice:8081/site/submissions, on a network only this site
+    /// and PFO share.</summary>
+    [XferPropertyName("address")] public string? Address { get; set; }
+    /// <summary>The path of a read-only file holding the 32-byte key.</summary>
+    [XferPropertyName("key")] public string? Key { get; set; }
+    /// <summary>intake, intake-minors or contact.</summary>
+    [XferPropertyName("kind")] public string? Kind { get; set; }
+
+    public static readonly string[] Kinds = { "intake", "intake-minors", "contact" };
+    public bool IsIntake => Kind is "intake" or "intake-minors";
 }
 
 /// <summary>One form: its fields, where its submissions are sent, and what
@@ -41,8 +66,15 @@ public sealed class FormField {
 public sealed class FormDef {
     [XferPropertyName("name")] public string? Name { get; set; }
     [XferPropertyName("title")] public string? Title { get; set; }
-    /// <summary>The address its submissions are sent to.</summary>
+    /// <summary>The address its submissions are emailed to. A form has this
+    /// or pfo, and never both.</summary>
     [XferPropertyName("to")] public string? To { get; set; }
+    /// <summary>PFO, where its submissions are posted instead of emailed.</summary>
+    [XferPropertyName("pfo")] public PfoDestination? Pfo { get; set; }
+    /// <summary>The checkbox that agrees to the terms printed on the page.
+    /// What it agreed to is the page's terms-version, from its front matter,
+    /// which goes with the tick to PFO.</summary>
+    [XferPropertyName("terms")] public string? Terms { get; set; }
     [XferPropertyName("subject")] public string? Subject { get; set; }
     /// <summary>The send button's words; "Send" unless given.</summary>
     [XferPropertyName("button")] public string? Button { get; set; }
@@ -52,6 +84,11 @@ public sealed class FormDef {
     /// other ways to get in touch.</summary>
     [XferPropertyName("failed")] public string? Failed { get; set; }
     [XferPropertyName("fields")] public FormField[] Fields { get; set; } = Array.Empty<FormField>();
+
+    /// <summary>A page with this form carries a code in its address, such
+    /// as an invitation, so it sends no referrer: an intake for PFO, or any
+    /// form with a hidden field.</summary>
+    public bool CarriesCode => Pfo?.IsIntake == true || Fields.Any(f => f.Kind == "hidden");
 }
 
 public sealed class FormsFile {
@@ -79,9 +116,17 @@ public sealed class SiteForms {
     public const string TrapField = "website";
     /// <summary>The hidden field that says which page the form was drawn on.</summary>
     public const string PageField = "form-page";
-    public static readonly string[] Kinds = { "text", "email", "tel", "textarea", "checkbox" };
+    public static readonly string[] Kinds = { "text", "email", "tel", "textarea", "checkbox", "hidden" };
 
     private static readonly Regex NameRule = new("^[a-z][a-z0-9-]{0,39}$", RegexOptions.Compiled);
+    private static readonly Regex CodeRule = new("^[A-Za-z0-9_-]+$", RegexOptions.Compiled);
+
+    /// <summary>Whether a value can be this hidden field's code: only the
+    /// characters of base64url, at the field's length, or up to its limit
+    /// where it has none. Anything else is dropped, never forwarded, so a
+    /// link cannot carry script or anything else into the page or the post.</summary>
+    public static bool IsCode(FormField field, string? value) =>
+        value is not null && value.Length <= field.Limit && (field.Length <= 0 || value.Length == field.Length) && CodeRule.IsMatch(value);
     private static readonly FormsCatalog None = new(new Dictionary<string, FormDef>(), null);
 
     private readonly string _path;
@@ -100,6 +145,18 @@ public sealed class SiteForms {
 
     public FormDef? Find(string? name) => name is not null && Catalog.Forms.TryGetValue(name, out var f) ? f : null;
 
+    /// <summary>The headers of a page that holds forms, the page a refused
+    /// submission comes back on included: no cache keeps it, since it may
+    /// hold what a person typed or a code from its address, and a page whose
+    /// form carries a code sends no referrer, so the code stays out of
+    /// another site's logs.</summary>
+    public static void SetPageHeaders(Microsoft.AspNetCore.Http.IHeaderDictionary headers, IEnumerable<FormDef> forms) {
+        var list = forms.ToList();
+        if (list.Count == 0) { return; }
+        headers["Cache-Control"] = "no-store";
+        if (list.Any(f => f.CarriesCode)) { headers["Referrer-Policy"] = "no-referrer"; }
+    }
+
     /// <summary>The forms a file's text defines. One mistake anywhere
     /// refuses the whole file, so a form is never half of what was meant.</summary>
     public static FormsCatalog Read(string text) {
@@ -110,14 +167,37 @@ public sealed class SiteForms {
         foreach (var form in file?.Forms ?? Array.Empty<FormDef>()) {
             if (form.Name is null || !NameRule.IsMatch(form.Name)) { return Bad("a form's name is lower-case letters, digits and dashes, starting with a letter"); }
             if (forms.ContainsKey(form.Name)) { return Bad("two forms are called " + form.Name); }
-            if (!IsAddress(form.To)) { return Bad(form.Name + " needs to, the address its submissions are sent to"); }
+            if (form.Pfo is null && !IsAddress(form.To)) { return Bad(form.Name + " needs to, the address its submissions are sent to, or pfo"); }
+            if (form.Pfo is { } pfo) {
+                if (form.To is not null) { return Bad(form.Name + " has both to and pfo; a form's submissions go to one or the other"); }
+                if (!Uri.TryCreate(pfo.Address, UriKind.Absolute, out var at) || (at.Scheme != Uri.UriSchemeHttp && at.Scheme != Uri.UriSchemeHttps) ||
+                    at.Query.Length > 0 || at.Fragment.Length > 0 || at.UserInfo.Length > 0) {
+                    return Bad(form.Name + "'s pfo needs address, the full http address of PFO's submission route");
+                }
+                if (string.IsNullOrWhiteSpace(pfo.Key) || !Path.IsPathRooted(pfo.Key)) { return Bad(form.Name + "'s pfo needs key, the full path of its key file"); }
+                if (!PfoDestination.Kinds.Contains(pfo.Kind)) { return Bad(form.Name + "'s pfo needs kind, one of " + string.Join(", ", PfoDestination.Kinds)); }
+            }
             if (form.Fields.Length == 0) { return Bad(form.Name + " has no fields"); }
+            if (form.Terms is not null && !form.Fields.Any(f => f.Name == form.Terms && f.Kind == "checkbox")) {
+                return Bad(form.Name + "'s terms needs to be the name of one of its checkboxes");
+            }
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var field in form.Fields) {
                 if (field.Name is null || !NameRule.IsMatch(field.Name) || field.Name == TrapField || field.Name == PageField) { return Bad(form.Name + " has a field without a usable name"); }
                 if (!seen.Add(field.Name)) { return Bad(form.Name + " has two fields called " + field.Name); }
                 if (!Kinds.Contains(field.Kind)) { return Bad(form.Name + "'s field " + field.Name + " has a type that isn't one of " + string.Join(", ", Kinds)); }
-                if (string.IsNullOrWhiteSpace(field.Label)) { return Bad(form.Name + "'s field " + field.Name + " needs a label"); }
+                if (field.Kind != "hidden" && string.IsNullOrWhiteSpace(field.Label)) { return Bad(form.Name + "'s field " + field.Name + " needs a label"); }
+                if (field.Length < 0 || (field.Length > 0 && (field.Kind != "hidden" || field.Length > field.Limit))) {
+                    return Bad(form.Name + "'s field " + field.Name + " has a length, which only a hidden field has, no more than its max");
+                }
+                /* PFO takes text fields, the terms box and the invitation
+                   code, and refuses a field it doesn't know. */
+                if (form.Pfo is not null && field.Kind == "hidden" && field.Name != PfoSender.InviteField) {
+                    return Bad(form.Name + " goes to PFO, whose only hidden field is " + PfoSender.InviteField);
+                }
+                if (form.Pfo is not null && field.Kind == "checkbox" && field.Name != form.Terms) {
+                    return Bad(form.Name + " goes to PFO, whose only checkbox is the one terms gives");
+                }
                 if (field.Kind == "checkbox" && string.IsNullOrWhiteSpace(field.Text)) { return Bad(form.Name + "'s checkbox " + field.Name + " needs text, its wording"); }
             }
             forms[form.Name] = form;
@@ -146,6 +226,14 @@ public sealed class SiteForms {
                 bool on = raw.Length > 0;
                 values[f.Name!] = on ? "on" : "";
                 if (f.Required && !on) { errors[f.Name!] = "Please tick this box to go on."; }
+                continue;
+            }
+            /* A code that isn't one is dropped, never forwarded. A person
+               can't see or fix a hidden field, so a missing one that the form
+               needs is the link's fault (FormModel says so). */
+            if (f.Kind == "hidden") {
+                values[f.Name!] = IsCode(f, raw) ? raw : "";
+                if (f.Required && values[f.Name!].Length == 0) { errors[f.Name!] = "The link to this page is incomplete, used or expired."; }
                 continue;
             }
             var v = Clean(raw, f.Kind == "textarea");
@@ -187,6 +275,7 @@ public sealed class SiteForms {
         sb.Append("Sent ").Append(when.ToString("d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture)).Append(" (").Append(zone).Append(")\n\n");
         foreach (var f in form.Fields) {
             var v = values.GetValueOrDefault(f.Name!) ?? "";
+            if (f.Kind == "hidden") { continue; }
             if (f.Kind == "checkbox") { sb.Append(f.Label).Append(": ").Append(v.Length > 0 ? "Ticked, \"" + f.Text + "\"" : "Not ticked").Append('\n'); }
             else if (f.Kind == "textarea") { sb.Append('\n').Append(f.Label).Append(":\n").Append(v.Length > 0 ? v : "(nothing)").Append('\n'); }
             else { sb.Append(f.Label).Append(": ").Append(v.Length > 0 ? v : "(nothing)").Append('\n'); }
@@ -200,8 +289,10 @@ public sealed class SiteForms {
 
     /// <summary>The form as HTML, with what was entered and what was wrong
     /// with it when it comes back from a refused submission.</summary>
+    /* query gives the page address's query values, which fill the hidden
+       fields when the form is first drawn. */
     public static string Html(FormDef form, IReadOnlyDictionary<string, string>? values = null, IReadOnlyDictionary<string, string>? errors = null,
-        string? page = null, string? noticeHtml = null) {
+        string? page = null, string? noticeHtml = null, Func<string, string?>? query = null) {
         string id = "form-" + form.Name;
         var sb = new StringBuilder();
         sb.Append("<form class=\"site-form\" id=\"").Append(id).Append("\" method=\"post\" action=\"/forms/").Append(form.Name).Append("\">");
@@ -216,6 +307,13 @@ public sealed class SiteForms {
            element that has autofocus. */
         bool back = values is not null, focused = false;
         foreach (var f in form.Fields) {
+            /* A hidden field: what came back, or else the address's code, and
+               nothing at all that isn't a code. */
+            if (f.Kind == "hidden") {
+                var code = back ? values!.GetValueOrDefault(f.Name!) : query?.Invoke(f.Name!);
+                sb.Append("<input type=\"hidden\" name=\"").Append(f.Name).Append("\" value=\"").Append(IsCode(f, code) ? H(code) : "").Append("\" />");
+                continue;
+            }
             string fid = id + "-" + f.Name, value = values?.GetValueOrDefault(f.Name!) ?? "";
             string? error = errors?.GetValueOrDefault(f.Name!);
             bool focus = back && !focused && (error is not null || errors is null || errors.Count == 0);
@@ -253,13 +351,15 @@ public sealed class SiteForms {
 }
 
 /// <summary>
-/// How many submissions are let through: five an hour from one source and a
-/// hundred a day for one form, by this server's own clock, counted only for
-/// submissions that were sent. The counts are kept in memory, hold no
-/// address beyond the hour, and start again when the server does.
+/// How many submissions are let through: five an hour and ten a day from one
+/// source, and a hundred a day for one form, by this server's own clock,
+/// counted only for submissions that were sent. Ten a day keeps one source
+/// from using up a form's day (front-office site-forms-into-pfo.md, Abuse
+/// limits). The counts are kept in memory, hold no address beyond the day,
+/// and start again when the server does.
 /// </summary>
 public sealed class FormLimits {
-    public const int PerSourceAnHour = 5, PerFormADay = 100;
+    public const int PerSourceAnHour = 5, PerSourceADay = 10, PerFormADay = 100;
     private readonly ConcurrentDictionary<string, List<DateTimeOffset>> _sent = new(StringComparer.Ordinal);
     private readonly Func<DateTimeOffset> _now;
 
@@ -268,7 +368,8 @@ public sealed class FormLimits {
 
     /// <summary>Whether this source may send this form now.</summary>
     public bool Allows(string form, string source) =>
-        Count("s:" + source, TimeSpan.FromHours(1)) < PerSourceAnHour && Count("f:" + form, TimeSpan.FromDays(1)) < PerFormADay;
+        Count("s:" + source, TimeSpan.FromHours(1)) < PerSourceAnHour && Count("s:" + source, TimeSpan.FromDays(1)) < PerSourceADay &&
+        Count("f:" + form, TimeSpan.FromDays(1)) < PerFormADay;
 
     public void Record(string form, string source) {
         var now = _now();
@@ -276,16 +377,18 @@ public sealed class FormLimits {
             var list = _sent.GetOrAdd(key, _ => new List<DateTimeOffset>());
             lock (list) { list.Add(now); }
         }
-        /* Forget sources that have sent nothing for an hour. */
+        /* Forget sources that have sent nothing for a day. */
         foreach (var (key, list) in _sent) {
             if (!key.StartsWith("s:", StringComparison.Ordinal)) { continue; }
-            lock (list) { if (list.Count > 0 && now - list[^1] > TimeSpan.FromHours(1)) { _sent.TryRemove(key, out _); } }
+            lock (list) { if (list.Count > 0 && now - list[^1] > TimeSpan.FromDays(1)) { _sent.TryRemove(key, out _); } }
         }
     }
 
+    /// <summary>How many were sent in the window. Only times older than a
+    /// day are dropped, since the longest window is a day.</summary>
     private int Count(string key, TimeSpan window) {
         if (!_sent.TryGetValue(key, out var list)) { return 0; }
-        var from = _now() - window;
-        lock (list) { list.RemoveAll(t => t < from); return list.Count; }
+        var now = _now();
+        lock (list) { list.RemoveAll(t => t < now - TimeSpan.FromDays(1)); return list.Count(t => t >= now - window); }
     }
 }

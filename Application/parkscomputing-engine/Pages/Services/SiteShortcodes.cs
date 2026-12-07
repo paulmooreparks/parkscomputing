@@ -352,9 +352,10 @@ public sealed class SiteShortcodes {
                 /* The page's own slug goes with the form, so a refused submission
                    comes back on this page; an included page's form says the page it is shown on. */
                 var page = ctx.Including.Count > 0 ? ctx.Including[0] : ctx.Slug;
+                ctx.FormsDrawn.Add(form);
                 return ctx.FormReturn is { } back && back.Name == name
                     ? ParksComputing.Engine.Forms.SiteForms.Html(form, back.Values, back.Errors, page, back.NoticeHtml)
-                    : ParksComputing.Engine.Forms.SiteForms.Html(form, page: page);
+                    : ParksComputing.Engine.Forms.SiteForms.Html(form, page: page, query: ctx.Query);
             }
         };
 

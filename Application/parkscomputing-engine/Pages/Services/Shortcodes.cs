@@ -168,6 +168,15 @@ public sealed record ShortcodeContext(SiteMarkdown Site, string? Slug, bool Edit
     /// if it does (Forms/SiteForms.cs).</summary>
     public ParksComputing.Engine.Forms.FormReturn? FormReturn { get; init; }
 
+    /// <summary>The page address's query values, which fill a form's hidden
+    /// fields, such as an invitation code; none unless the page gives them.</summary>
+    public Func<string, string?>? Query { get; init; }
+
+    /// <summary>The forms this render drew, so the page that holds them is
+    /// sent uncached, and without a referrer where a form carries a code.
+    /// A copy made with "with" shares it, as an included page does.</summary>
+    public List<ParksComputing.Engine.Forms.FormDef> FormsDrawn { get; init; } = new();
+
     public static ShortcodeContext For(SiteMarkdown site, string? slug, bool editing = false) =>
         new(site, slug, editing, slug is null ? Array.Empty<string>() : new[] { slug });
 }

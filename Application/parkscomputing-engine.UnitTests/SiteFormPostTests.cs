@@ -62,7 +62,7 @@ public class SiteFormPostTests {
         mail ??= new Mail();
         limits ??= new FormLimits();
         var mailer = new ResendMailer(mail, Options.Create(new EmailOptions { ApiKey = "dummy-api-key", From = "site@example.test", ReplyTo = "owner@example.test" }), NullLogger<ResendMailer>.Instance);
-        var model = new FormModel(new SiteForms(Options.Create(new AdminOptions { EtcRoot = etc }), new FileCache()), limits, mailer,
+        var model = new FormModel(new SiteForms(Options.Create(new AdminOptions { EtcRoot = etc }), new FileCache()), limits, mailer, new PfoSender(mail),
             SiteMarkdownTests.SiteForTests(), new MarkdownPages(new Env { WebRootPath = etc }, new Nav(), Options.Create(new SiteOptions()), new FileCache()), new Nav(), Options.Create(new SiteOptions { TimeZone = "Asia/Singapore" }), NullLogger<FormModel>.Instance);
         var http = new DefaultHttpContext();
         http.Request.Method = "POST";

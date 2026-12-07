@@ -184,7 +184,14 @@ namespace ParksComputing.Engine.Pages {
                 // The site's one renderer, which the window and the editor
                 // share (Pages/Services/SiteMarkdown.cs). If the title is
                 // missing, the first heading gives it below.
-                string htmlBody = HttpContext.RequestServices.GetRequiredService<SiteMarkdown>().Render(body, slug);
+                // A form in the page takes its hidden fields, such as an
+                // invitation code, from the address's query, and a page with a
+                // form is never cached (Forms/SiteForms.cs).
+                var markdown = HttpContext.RequestServices.GetRequiredService<SiteMarkdown>();
+                var query = Request.Query;
+                var context = ShortcodeContext.For(markdown, slug) with { Query = key => query.TryGetValue(key, out var v) && v.Count == 1 ? v[0] : null };
+                string htmlBody = markdown.Render(markdown.Parse(body), context);
+                ParksComputing.Engine.Forms.SiteForms.SetPageHeaders(Response.Headers, context.FormsDrawn);
 
                 // Detect code blocks to decide whether to inject highlight.js assets.
                 bool hasCodeBlocks = htmlBody.Contains("<pre><code", StringComparison.OrdinalIgnoreCase);

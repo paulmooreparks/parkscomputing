@@ -15,8 +15,10 @@ namespace ParksComputing.Engine.Pages.Services;
 /// stands for it in a link preview (the one it chooses, or else its first)
 /// with that picture's alt text, and its Markdown body. Faq holds the
 /// questions and answers of a page whose front matter says faq: true
-/// (FaqData), and is null for any other page.</summary>
-public sealed record MarkdownPage(string Slug, string Title, string? Description, DateTime? Date, DateTime Modified, string? Image, string Body, string? ImageAlt = null, bool Unlisted = false, IReadOnlyList<FaqItem>? Faq = null) {
+/// (FaqData), and is null for any other page. TermsVersion is the version of
+/// the terms a page prints above a form's tick box, from terms-version in its
+/// front matter, which goes with the tick to PFO (Forms/PfoSender.cs).</summary>
+public sealed record MarkdownPage(string Slug, string Title, string? Description, DateTime? Date, DateTime Modified, string? Image, string Body, string? ImageAlt = null, bool Unlisted = false, IReadOnlyList<FaqItem>? Faq = null, string? TermsVersion = null) {
     /// <summary>The description, or else the page's opening words, for a
     /// page that gives none.</summary>
     public string Summary {
@@ -154,7 +156,8 @@ public sealed class MarkdownPages {
         return new MarkdownPage(slug, title.Length > 0 ? title : slug, fields.GetValueOrDefault("description"), date, modified,
             image, body, string.IsNullOrWhiteSpace(alt) ? null : alt,
             Yes(fields.GetValueOrDefault("unlisted")),
-            Yes(fields.GetValueOrDefault("faq")) && FaqData.From(body) is { Count: > 0 } faq ? faq : null);
+            Yes(fields.GetValueOrDefault("faq")) && FaqData.From(body) is { Count: > 0 } faq ? faq : null,
+            fields.GetValueOrDefault("terms-version") is { Length: > 0 } terms ? terms : null);
     }
 
     /// <summary>Whether a front matter setting is switched on.</summary>

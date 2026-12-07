@@ -110,6 +110,14 @@ namespace ParksComputing.Engine {
             // A site's forms and their limits (Architecture/site-forms-design.md).
             services.AddSingleton<ParksComputing.Engine.Forms.SiteForms>();
             services.AddSingleton<ParksComputing.Engine.Forms.FormLimits>();
+            // A form whose submissions go to PFO instead of by email
+            // (Forms/PfoSender.cs). Its client follows no redirect, so a body
+            // only ever goes to the address forms.xfer gives.
+            services.AddHttpClient(ParksComputing.Engine.Forms.PfoSender.ClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler {
+                    AllowAutoRedirect = false, UseCookies = false
+                });
+            services.AddSingleton<ParksComputing.Engine.Forms.PfoSender>();
             services.AddSingleton<SiteMarkdown>();
             services.AddSingleton<EditorDocument>();
             services.AddSingleton<ArticleContentService>();
