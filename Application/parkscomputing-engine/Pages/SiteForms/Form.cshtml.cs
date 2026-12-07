@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 using Microsoft.AspNetCore.Mvc;
@@ -34,15 +35,21 @@ public sealed class FormModel : PageModel {
     private readonly Forms.SiteForms _forms;
     private readonly FormLimits _limits;
     private readonly ResendMailer _mail;
+    private readonly PfoSender _pfo;
     private readonly SiteMarkdown _markdown;
     private readonly MarkdownPages _pages;
     private readonly INavService _nav;
     private readonly SiteOptions _site;
     private readonly ILogger<FormModel> _log;
 
-    public FormModel(Forms.SiteForms forms, FormLimits limits, ResendMailer mail, SiteMarkdown markdown, MarkdownPages pages, INavService nav, IOptions<SiteOptions> site, ILogger<FormModel> log) {
-        _forms = forms; _limits = limits; _mail = mail; _markdown = markdown; _pages = pages; _nav = nav; _site = site.Value; _log = log;
+    public FormModel(Forms.SiteForms forms, FormLimits limits, ResendMailer mail, PfoSender pfo, SiteMarkdown markdown, MarkdownPages pages, INavService nav, IOptions<SiteOptions> site, ILogger<FormModel> log) {
+        _forms = forms; _limits = limits; _mail = mail; _pfo = pfo; _markdown = markdown; _pages = pages; _nav = nav; _site = site.Value; _log = log;
     }
+
+    /// <summary>What a reader is told when the code in their link is
+    /// missing, used, expired or for the other form, which are not told
+    /// apart, so the page gives nothing away about a code.</summary>
+    public const string LinkNotice = "<p>This link has been used or has expired, so nothing has been sent.</p>";
 
     /// <summary>The heading of what is shown: the page's title, or the form's.</summary>
     public string Heading { get; private set; } = "";
@@ -66,6 +73,11 @@ public sealed class FormModel : PageModel {
 
         string? page = posted[Forms.SiteForms.PageField];
         var (values, errors) = Forms.SiteForms.Check(form, key => posted[key].ToString());
+        /* A hidden field the form needs is missing: the link's fault, which
+           the reader can't fix by typing. */
+        if (form.Fields.Any(f => f.Kind == "hidden" && errors.ContainsKey(f.Name!))) {
+            return Back(form, page, values, null, LinkNotice + Other(form));
+        }
         if (errors.Count > 0) {
             return Back(form, page, values, errors, "<p>Some of the form needs another look. Nothing has been sent yet.</p>");
         }
@@ -75,6 +87,7 @@ public sealed class FormModel : PageModel {
             Response.StatusCode = 429;
             return Back(form, page, values, null, "<p>This form has taken as many messages as it can for now, so yours has not been sent.</p>" + Other(form));
         }
+        if (form.Pfo is not null) { return await ToPfo(form, page, values, source); }
         var zone = TimeZoneInfo.Utc;
         if (!string.IsNullOrWhiteSpace(_site.TimeZone)) {
             try { zone = TimeZoneInfo.FindSystemTimeZoneById(_site.TimeZone!); } catch (TimeZoneNotFoundException) { } catch (InvalidTimeZoneException) { }
@@ -88,6 +101,44 @@ public sealed class FormModel : PageModel {
         }
         _limits.Record(form.Name!, source);
         return sent;
+    }
+
+    /// <summary>A submission to PFO instead of an email
+    /// (front-office docs/design/site-forms-into-pfo.md). PFO's 200 and 201
+    /// lead to the sent words, its 400 brings the form back, and anything
+    /// else, no answer included, gives the failed words. Nothing is queued,
+    /// kept or emailed.</summary>
+    private async Task<IActionResult> ToPfo(FormDef form, string? page, Dictionary<string, string> values, string source) {
+        const string failed = "<p>Sorry, your form could not be sent just now. Nothing you entered has been kept.</p>";
+        /* The terms the box agreed to are the ones printed on the page it was
+           sent from, which has to hold this form. */
+        string? version = null;
+        if (form.Terms is not null) {
+            var holder = string.IsNullOrEmpty(page) ? null : _pages.Load(page);
+            version = holder is not null && holder.Body.Contains("{{form:" + form.Name, StringComparison.Ordinal) ? holder.TermsVersion : null;
+            if (version is null) {
+                _log.LogError("The {Form} form was not sent: the page it came from gives no terms-version", form.Name);
+                Response.StatusCode = 503;
+                return Back(form, page, values, null, failed + Other(form));
+            }
+        }
+        var answer = await _pfo.SendAsync(form, values, version, HttpContext.RequestAborted);
+        switch (answer.Outcome) {
+            case PfoOutcome.Stored:
+                _limits.Record(form.Name!, source);
+                return Redirect("/forms/" + form.Name + "/sent");
+            case PfoOutcome.InviteRefused:
+                Response.StatusCode = 400;
+                return Back(form, page, values, null, LinkNotice + Other(form));
+            case PfoOutcome.Refused:
+                Response.StatusCode = 400;
+                var marked = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var f in form.Fields.Where(f => f.Kind != "hidden" && answer.RefusedFields.Contains(f.Name!))) { marked[f.Name!] = "Please check this."; }
+                return Back(form, page, values, marked, "<p>Some of the form needs another look. Nothing has been sent yet.</p>");
+            default:
+                Response.StatusCode = 503;
+                return Back(form, page, values, null, failed + Other(form));
+        }
     }
 
     private string Other(FormDef form) => string.IsNullOrWhiteSpace(form.Failed) ? "" : _markdown.Render(form.Failed!);
@@ -110,8 +161,8 @@ public sealed class FormModel : PageModel {
         }
         ViewData["Title"] = Heading;
         /* What comes back holds what a person typed: never kept by a cache
-           and never indexed. */
-        Response.Headers["Cache-Control"] = "no-store";
+           and never indexed, and a code in it goes to no other site. */
+        Forms.SiteForms.SetPageHeaders(Response.Headers, new[] { form });
         Response.Headers["X-Robots-Tag"] = "noindex";
         return Page();
     }
@@ -144,7 +195,7 @@ public sealed class SentModel : PageModel {
         Form = form;
         BodyHtml = _markdown.Render(string.IsNullOrWhiteSpace(form.Sent) ? "Thank you. Your message has been sent." : form.Sent!);
         ViewData["Title"] = "Sent";
-        Response.Headers["Cache-Control"] = "no-store";
+        Forms.SiteForms.SetPageHeaders(Response.Headers, new[] { form });
         Response.Headers["X-Robots-Tag"] = "noindex";
         return Page();
     }
