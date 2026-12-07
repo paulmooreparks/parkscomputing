@@ -140,6 +140,20 @@ The call is synchronous. The engine waits five seconds for each try and tries ag
 
 *Note.* PFO's `invite` code is `unusable` whether a code is missing, used, expired or for the other form, so the page says nothing about which. The engine logs the form's kind and PFO's status, and never a body, a field, a code or what a 400 said.
 
+### Wiring a site to PFO
+
+Five things lie outside the engine's code, and a mistake in any of them fails quietly, so whoever wires a site to PFO checks each one (Table 5). The first two keep the key private and readable, the third keeps intake submissions from failing, and the last two keep an invitation code out of logs.
+
+**Table 5** *Checks When Wiring a Site to PFO*
+
+| Check | Why |
+|---|---|
+| The key file is mounted on a path of its own, such as `/run/secrets/pfo-forms.key`, never under the site's `/app/etc` or `/app/wwwroot`. | The site's own file tools can read those folders. |
+| The site container and PFO run as the same uid, or share a group that may read the key file. | A key file with mode 600 is readable only by its owner, so otherwise one side cannot read it and every submission fails. |
+| Each intake page has `terms-version` in its front matter before its form switches to `pfo`. | Without it the engine sends nothing and the reader sees the `failed` words. |
+| The engine's log level for `Microsoft.AspNetCore` stays at Warning, which the default level in `appsettings.json` gives it, and no setting in the site's environment lowers it. | At Information, ASP.NET's request lines would log the intake page's address with its `?invite=` code. |
+| Cloudflare's logs for the site do not keep the query string. | The intake page's address carries the code, and Cloudflare sees every page request before the engine does. |
+
 ## Where the code is
 
 `Forms/SiteForms.cs` reads the file, checks a submission, writes the email's text, draws the form and sets a form page's headers. `Forms/PfoSender.cs` builds, signs and sends a submission to PFO. `Pages/SiteForms/Form.cshtml.cs` is the form's page and its post, and `Pages/page.cshtml.cs` gives a page's form its query values and headers. The shortcode is in `Pages/Services/SiteShortcodes.cs`, and `ResendMailer` gained a reply address of the caller's own. The tests are `SiteFormsTests`, `SiteFormPostTests` and `SiteFormPfoTests`.
