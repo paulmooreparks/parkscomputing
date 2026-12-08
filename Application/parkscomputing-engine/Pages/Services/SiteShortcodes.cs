@@ -353,9 +353,17 @@ public sealed class SiteShortcodes {
                    comes back on this page; an included page's form says the page it is shown on. */
                 var page = ctx.Including.Count > 0 ? ctx.Including[0] : ctx.Slug;
                 ctx.FormsDrawn.Add(form);
-                return ctx.FormReturn is { } back && back.Name == name
-                    ? ParksComputing.Engine.Forms.SiteForms.Html(form, back.Values, back.Errors, page, back.NoticeHtml)
-                    : ParksComputing.Engine.Forms.SiteForms.Html(form, page: page, query: ctx.Query);
+                if (ctx.FormReturn is { } back && back.Name == name) {
+                    return ParksComputing.Engine.Forms.SiteForms.Html(form, back.Values, back.Errors, page, back.NoticeHtml);
+                }
+                /* A page opened without the code its form needs says how to get
+                   one in place of a form that could not be sent; the editor
+                   still shows the form. */
+                if (!ctx.Editing && !string.IsNullOrWhiteSpace(form.NoCode) && ParksComputing.Engine.Forms.SiteForms.LacksCode(form, ctx.Query)) {
+                    return "<div class=\"notice info site-form-nocode\" role=\"note\"><div class=\"notice-content\"><div class=\"notice-body\">" +
+                        ctx.Site.Render(form.NoCode!) + "</div></div></div>";
+                }
+                return ParksComputing.Engine.Forms.SiteForms.Html(form, page: page, query: ctx.Query);
             }
         };
 

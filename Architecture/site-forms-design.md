@@ -42,9 +42,10 @@ Table 1 lists what a form and a field accept. One mistake anywhere in the file r
 | Form | `button` | The send button's words. Without it the button says "Send". |
 | Form | `sent` | Markdown shown after a submission is sent. |
 | Form | `failed` | Markdown shown when a submission could not be sent, such as other ways to get in touch. |
+| Form | `nocode` | Markdown shown in place of the form when the page's address has no usable code for a required hidden field, such as an intake page opened without its invitation. Without it the form is drawn anyway. The editor always shows the form. |
 | Field | `name`, `label` | Both required, except that a hidden field has no label. The label is what the reader and the email show. |
 | Field | `type` | `text` (the default), `email`, `tel`, `textarea`, `checkbox` or `hidden`. A hidden field is filled from the page address's query value of the same name, such as `?invite=`, and takes only the characters of base64url. |
-| Field | `required` | `true` when the form cannot be sent without it. A required checkbox must be ticked. A required hidden field that is missing means the link was incomplete, used or expired, and the reader is told so. |
+| Field | `required` | `true` when the form cannot be sent without it. A required checkbox must be ticked. A required hidden field that is missing means the page was opened without its link, and the reader is told so, with the `failed` words, and nothing is sent. |
 | Field | `max` | The most characters. The default is 200, 4,000 for a textarea, and 64 for a hidden field. |
 | Field | `length` | A hidden field's exact number of characters, such as 22 for PFO's invitation codes. |
 | Field | `help` | A line of help under the field. |
@@ -134,7 +135,7 @@ The call is synchronous. The engine waits five seconds for each try and tries ag
 | PFO's answer | What the reader sees |
 |---|---|
 | 201 stored, or 200 already stored | The form's `sent` page. |
-| 400 with `errors.invite` | "This link has been used or has expired", with the `failed` words. |
+| 400 with `errors.invite` | "The link this page was opened from has been used or has expired", with the `failed` words. |
 | 400 for fields | The form again, with what they typed and the refused fields marked. |
 | 413, 429, 503, any other status, no answer, no connection | That the form could not be sent, with the `failed` words. |
 
