@@ -83,6 +83,11 @@ public sealed class FormDef {
     /// <summary>Markdown shown when a submission could not be sent, such as
     /// other ways to get in touch.</summary>
     [XferPropertyName("failed")] public string? Failed { get; set; }
+    /// <summary>Markdown shown in place of the form when the page's address
+    /// has no usable code for a required hidden field, such as an intake page
+    /// opened without its invitation, so nobody fills in a form that cannot
+    /// be sent. Without it, the form is drawn anyway.</summary>
+    [XferPropertyName("nocode")] public string? NoCode { get; set; }
     [XferPropertyName("fields")] public FormField[] Fields { get; set; } = Array.Empty<FormField>();
 
     /// <summary>A page with this form carries a code in its address, such
@@ -127,6 +132,10 @@ public sealed class SiteForms {
     /// link cannot carry script or anything else into the page or the post.</summary>
     public static bool IsCode(FormField field, string? value) =>
         value is not null && value.Length <= field.Limit && (field.Length <= 0 || value.Length == field.Length) && CodeRule.IsMatch(value);
+    /// <summary>Whether a page address lacks a usable code for one of the
+    /// form's required hidden fields.</summary>
+    public static bool LacksCode(FormDef form, Func<string, string?>? query) =>
+        form.Fields.Any(f => f.Kind == "hidden" && f.Required && !IsCode(f, query?.Invoke(f.Name!)));
     private static readonly FormsCatalog None = new(new Dictionary<string, FormDef>(), null);
 
     private readonly string _path;
@@ -233,7 +242,7 @@ public sealed class SiteForms {
                needs is the link's fault (FormModel says so). */
             if (f.Kind == "hidden") {
                 values[f.Name!] = IsCode(f, raw) ? raw : "";
-                if (f.Required && values[f.Name!].Length == 0) { errors[f.Name!] = "The link to this page is incomplete, used or expired."; }
+                if (f.Required && values[f.Name!].Length == 0) { errors[f.Name!] = "This page was opened without the link the form needs."; }
                 continue;
             }
             var v = Clean(raw, f.Kind == "textarea");

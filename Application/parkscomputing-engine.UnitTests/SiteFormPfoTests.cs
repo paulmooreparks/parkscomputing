@@ -98,7 +98,7 @@ public class SiteFormPfoTests {
 
     private static string FormsFile(string keyPath) => @"{ forms [
         {
-            name ""intake"" title ""Client Intake"" terms ""terms"" failed ""Please phone +65 0000 0000.""
+            name ""intake"" title ""Client Intake"" terms ""terms"" failed ""Please phone +65 0000 0000."" nocode ""This form opens from **my link**.""
             pfo { address ""http://pfo.test:8081/site/submissions"" key """ + keyPath.Replace("\\", "/") + @""" kind ""intake"" }
             fields [
                 { name ""name"" label ""Name"" required true max 100 }
@@ -257,7 +257,7 @@ public class SiteFormPfoTests {
         pfo.Script.Enqueue(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("{\"errors\":{\"invite\":\"unusable\"}}") });
         var (model, _, _, _) = Post(MakeSite(), Good(), pfo);
         Assert.IsInstanceOfType(await model.OnPostAsync("intake"), typeof(PageResult));
-        StringAssert.Contains(model.Notice, "This link has been used or has expired");
+        StringAssert.Contains(model.Notice, "has been used or has expired");
         StringAssert.Contains(model.Notice, "Please phone +65 0000 0000.");
     }
 
@@ -317,7 +317,7 @@ public class SiteFormPfoTests {
         var (model, pfo, _, _) = Post(MakeSite(), posted);
         Assert.IsInstanceOfType(await model.OnPostAsync("intake"), typeof(PageResult));
         Assert.AreEqual(0, pfo.Requests.Count);
-        StringAssert.Contains(model.Notice, "This link has been used or has expired");
+        StringAssert.Contains(model.Notice, "this page was opened without it");
         Assert.IsFalse(model.BodyHtml.Contains("not-a-code"));
     }
 
@@ -331,6 +331,20 @@ public class SiteFormPfoTests {
         Assert.AreEqual("intake", ctx.FormsDrawn.Single().Name);
     }
 
+    [TestMethod]
+    public void APageOpenedWithoutAUsableCodeShowsTheNoCodeWordsInPlaceOfTheForm() {
+        var site = MakeSite();
+        var page = site.Pages.Load("intake")!;
+        string Drawn(string? code, bool editing = false) => site.Markdown.Render(site.Markdown.Parse(page.Body),
+            ShortcodeContext.For(site.Markdown, "intake", editing) with { Query = k => k == "invite" ? code : null });
+        foreach (var bad in new string?[] { null, "", Invite[..21] }) {
+            var html = Drawn(bad);
+            StringAssert.Contains(html, "<strong>my link</strong>", bad ?? "null");
+            Assert.IsFalse(html.Contains("<form"), bad ?? "null");
+        }
+        StringAssert.Contains(Drawn(Invite), "<form");
+        StringAssert.Contains(Drawn(null, editing: true), "<form");
+    }
     /* === The terms version ================================================ */
 
     [TestMethod]

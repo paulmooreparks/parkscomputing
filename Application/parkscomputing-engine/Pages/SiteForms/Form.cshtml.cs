@@ -49,7 +49,11 @@ public sealed class FormModel : PageModel {
     /// <summary>What a reader is told when the code in their link is
     /// missing, used, expired or for the other form, which are not told
     /// apart, so the page gives nothing away about a code.</summary>
-    public const string LinkNotice = "<p>This link has been used or has expired, so nothing has been sent.</p>";
+    /// <summary>The form came without the code its link gives, so the page
+    /// was opened without that link, or with only part of it.</summary>
+    public const string NoCodeNotice = "<p>This form can be sent only from the link you were given, and this page was opened without it, so nothing has been sent.</p>";
+    /// <summary>PFO refused the code: used, expired or for the other form.</summary>
+    public const string LinkNotice = "<p>The link this page was opened from has been used or has expired, so nothing has been sent.</p>";
 
     /// <summary>The heading of what is shown: the page's title, or the form's.</summary>
     public string Heading { get; private set; } = "";
@@ -76,7 +80,7 @@ public sealed class FormModel : PageModel {
         /* A hidden field the form needs is missing: the link's fault, which
            the reader can't fix by typing. */
         if (form.Fields.Any(f => f.Kind == "hidden" && errors.ContainsKey(f.Name!))) {
-            return Back(form, page, values, null, LinkNotice + Other(form));
+            return Back(form, page, values, null, NoCodeNotice + Other(form));
         }
         if (errors.Count > 0) {
             return Back(form, page, values, errors, "<p>Some of the form needs another look. Nothing has been sent yet.</p>");
