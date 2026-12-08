@@ -35,7 +35,8 @@ public sealed record PotResult(int Amount, IReadOnlyList<int> Winners, IReadOnly
 /// leaves the full blind to call. A raise must be at least the size of the
 /// last full raise (the big blind at first); an all-in raise smaller than
 /// that does not reopen the betting for players who have already acted,
-/// who may then only call or fold. Pots are split by what each player put
+/// who may then only call or fold, unless such all-ins since they acted
+/// add up to a full raise. Pots are split by what each player put
 /// in, so an all-in player wins only up to their own contribution from
 /// each opponent, and an odd chip goes to the first winner after the button.
 /// </summary>
@@ -52,7 +53,11 @@ public sealed class HoldemHand {
         /// <summary>Put in on the whole hand.</summary>
         public int Total { get; set; }
         public bool Acted { get; set; }
-        public bool CanRaise { get; set; } = true;
+        /// <summary>The bet this player matched or made when they last acted on
+        /// this street, or -1 before they act. They may raise again once the bet
+        /// has risen by a full raise since, by one raise or by several short
+        /// all-ins together.</summary>
+        public int ActedAt { get; set; } = -1;
         public bool CanAct => !Folded && !AllIn;
     }
 
@@ -143,7 +148,8 @@ public sealed class HoldemHand {
         /* A raise needs chips beyond the call, the right to raise, and
            someone left who could answer it. */
         var others = _players.Any(o => o != p && o.CanAct);
-        if (p.CanRaise && p.Stack > toCall && others) {
+        var reopened = p.ActedAt < 0 || CurrentBet - p.ActedAt >= LastRaise;
+        if (reopened && p.Stack > toCall && others) {
             max = p.Street + p.Stack;
             min = CurrentBet == 0 ? BigBlind : CurrentBet + LastRaise;
             if (max < min) { min = max; }
@@ -179,20 +185,21 @@ public sealed class HoldemHand {
                 Put(_toAct, to - p.Street, wasBet ? "bet" : "raise");
                 if (size >= LastRaise) {
                     LastRaise = size;
-                    foreach (var o in _players.Where(o => o != p && o.CanAct)) { o.Acted = false; o.CanRaise = true; }
+                    foreach (var o in _players.Where(o => o != p && o.CanAct)) { o.Acted = false; }
                 }
                 else {
-                    /* A short all-in: whoever already acted must answer it but
-                       may not raise again. */
-                    foreach (var o in _players.Where(o => o != p && o.CanAct && o.Acted)) { o.Acted = false; o.CanRaise = false; }
+                    /* A short all-in: whoever already acted must answer it, and
+                       may raise only if the all-ins since they acted add up to
+                       a full raise (ActedAt). */
+                    foreach (var o in _players.Where(o => o != p && o.CanAct && o.Acted)) { o.Acted = false; }
                 }
-                CurrentBet = to;
+                CurrentBet = Math.Max(CurrentBet, to);
                 break;
             }
             default:
                 throw new InvalidOperationException("A move is fold, check, call or raise.");
         }
-        p.Acted = true;
+        p.Acted = true; p.ActedAt = CurrentBet;
         if (_players.Count(o => !o.Folded) == 1) { Finish(); return; }
         _toAct = NextNeeding(_toAct);
         if (_toAct < 0) { EndStreet(); }
@@ -204,7 +211,7 @@ public sealed class HoldemHand {
         while (true) {
             if (Street == 3) { Finish(); return; }
             Street++;
-            foreach (var p in _players) { p.Street = 0; p.Acted = false; p.CanRaise = true; }
+            foreach (var p in _players) { p.Street = 0; p.Acted = false; p.ActedAt = -1; }
             CurrentBet = 0; LastRaise = BigBlind;
             _deck.Deal(); /* the burn card */
             var n = Street == 1 ? 3 : 1;
