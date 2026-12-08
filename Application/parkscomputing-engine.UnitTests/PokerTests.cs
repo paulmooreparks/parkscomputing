@@ -118,6 +118,21 @@ public class PokerTests {
     }
 
     [TestMethod]
+    public void ShortAllInsThatTogetherMakeAFullRaiseReopenTheBetting() {
+        var h = new HoldemHand(new[] { (1, 1000), (2, 1000), (3, 170), (4, 220) }, button: 4, 10, 20);
+        h.Apply(PokerMove.Call); h.Apply(PokerMove.Call); h.Apply(PokerMove.Call); h.Apply(PokerMove.Check);
+        Assert.AreEqual(1, h.Street);
+        h.Apply(PokerMove.RaiseTo(100));  // 1 bets 100
+        h.Apply(PokerMove.Call);          // 2 calls
+        h.Apply(PokerMove.RaiseTo(150));  // 3 all in: 50 more, short
+        h.Apply(PokerMove.RaiseTo(200));  // 4 all in: 50 more, short, but 100 more than seat 1 faced
+        Assert.AreEqual(1, h.ToAct);
+        Assert.AreEqual(300, h.Legal().MinTo, "together the all-ins are a full raise, so seat 1 may raise");
+        h.Apply(PokerMove.Call);
+        Assert.AreEqual(300, h.Legal().MinTo, "and so may seat 2");
+    }
+
+    [TestMethod]
     public void FoldingToTheBigBlindGivesItTheBlinds() {
         var h = new HoldemHand(new[] { (1, 1000), (2, 1000), (3, 1000) }, button: 1, 10, 20);
         h.Apply(PokerMove.Fold);
