@@ -1,12 +1,15 @@
 {
   "name": "parkscomputing-claude-agent",
   "private": true,
-  "description": "The Claude Agent ACP adapter the chat's claude provider runs (Architecture/chat-design.md, \"Claude on the operator's plan\"). Pinned to a published release; the lockfile pins the rest. The overrides raise two indirect dependencies past denial-of-service advisories (GHSA-mrhx-c7xc-m3w5, GHSA-27r3-jxmh-p828) without moving the adapter.",
+  "description": "The Claude Agent ACP adapter the chat's claude provider runs (Architecture/chat-design.md, \"Claude on the operator's plan\"). Pinned to a published release; the lockfile pins the rest. The overrides raise indirect dependencies past advisories (GHSA-mrhx-c7xc-m3w5, GHSA-27r3-jxmh-p828, GHSA-w3gc-668g-rf8f, and the hono and @hono/node-server Dependabot alerts) without moving the adapter.",
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.87.0"
   },
   "overrides": {
     "zod": "4.6.7",
-    "body-parser": "2.4.0"
+    "body-parser": "2.4.0",
+    "cross-spawn": "7.1.1",
+    "hono": "4.13.16",
+    "@hono/node-server": "2.1.6"
   }
 }
