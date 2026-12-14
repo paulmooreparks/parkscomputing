@@ -96,18 +96,29 @@ case ${1:-} in
     var=$(tag_var "$service")
     cd "$COMPOSE_DIR"
     check_space
-    cp .env ".env.before-$tag"
+    backup=".env.before-$service-$tag"
+    if ! grep -q "^${var}=" .env; then
+      echo "$var is not in $COMPOSE_DIR/.env, so $service would stay on its old tag. Nothing was changed." >&2
+      exit 1
+    fi
+    cp .env "$backup"
     sed -i "s/^${var}=.*/${var}=${tag}/" .env
+    if [ "$(grep "^${var}=" .env)" != "${var}=${tag}" ]; then
+      echo "$var is not $tag after the change; restoring .env from $backup." >&2
+      cp "$backup" .env
+      exit 1
+    fi
     docker compose pull "$service"
     docker compose up -d --no-deps "$service"
     # Prune only after the new container is healthy; a failed deploy keeps every image.
-    for _ in $(seq 1 30); do
+    state=""
+    for _ in $(seq 1 90); do
       state=$(docker inspect --format '{{.State.Health.Status}}' "$service" 2>/dev/null || true)
       [ "$state" = healthy ] && break
       sleep 2
     done
     if [ "$state" != healthy ]; then
-      echo "$service is not healthy; nothing was pruned. Rollback: restore .env.before-$tag and recreate the service." >&2
+      echo "$service is not healthy; nothing was pruned. Rollback: copy $backup over .env and recreate the service." >&2
       exit 1
     fi
     echo "$service is healthy on $tag"

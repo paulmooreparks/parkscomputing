@@ -18,8 +18,8 @@ On 14 December 2026 sites01's disk filled to zero with old images and a release 
 | Step | Behaviour |
 |---|---|
 | Space check | Refuses to start with less than 5 GB free where Docker keeps its images, says how much is free, and changes nothing. |
-| Switch | Copies `.env` to `.env.before-<tag>`, sets the service's tag variable, pulls the image and recreates only that service. |
-| Health wait | Waits up to a minute for the service to report healthy. If it does not, nothing is pruned and the message gives the rollback. |
+| Switch | Copies `.env` to `.env.before-<service>-<tag>` (one file per service, so two sites moving to the same tag keep separate rollbacks), stops with a message if the service's tag variable is not in `.env`, sets the service's tag variable, pulls the image and recreates only that service. |
+| Health wait | Waits up to three minutes (the image's healthcheck runs every 30 seconds after a 30-second start period) for the service to report healthy. If it does not, nothing is pruned and the message gives the rollback. |
 | Prune | Removes engine images that no container uses (running or stopped), except the single newest unused one, which stays as a rollback. |
 
 The prune only ever looks at `ghcr.io/paulmooreparks/parkscomputing-engine`, so PFO's images, volumes and containers are never touched. A tag that a container uses is never a candidate. Run it from a workstation with Windows OpenSSH in PowerShell:
@@ -30,3 +30,5 @@ Get-Content Tools\sites01-engine.sh -Raw | ssh sites01 'bash -s -- prune --dry-r
 ```
 
 `space [GB]` and `prune [--dry-run]` also run on their own. The Claude adapter's volume still needs its once-per-release install from the new image (see `chat-design.md`) when the release changes the adapter's lockfile.
+
+Rolling back means setting the service's tag variable back to its old value (or copying its `.env.before-<service>-<tag>` file over `.env`) and recreating the service. The prune keeps only the newest unused image, not one for each site, so a rollback to a pruned tag pulls it again from ghcr.io.
