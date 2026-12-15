@@ -36,14 +36,15 @@ public sealed class FormModel : PageModel {
     private readonly FormLimits _limits;
     private readonly ResendMailer _mail;
     private readonly PfoSender _pfo;
+    private readonly Turnstile _turnstile;
     private readonly SiteMarkdown _markdown;
     private readonly MarkdownPages _pages;
     private readonly INavService _nav;
     private readonly SiteOptions _site;
     private readonly ILogger<FormModel> _log;
 
-    public FormModel(Forms.SiteForms forms, FormLimits limits, ResendMailer mail, PfoSender pfo, SiteMarkdown markdown, MarkdownPages pages, INavService nav, IOptions<SiteOptions> site, ILogger<FormModel> log) {
-        _forms = forms; _limits = limits; _mail = mail; _pfo = pfo; _markdown = markdown; _pages = pages; _nav = nav; _site = site.Value; _log = log;
+    public FormModel(Forms.SiteForms forms, FormLimits limits, ResendMailer mail, PfoSender pfo, Turnstile turnstile, SiteMarkdown markdown, MarkdownPages pages, INavService nav, IOptions<SiteOptions> site, ILogger<FormModel> log) {
+        _forms = forms; _limits = limits; _mail = mail; _pfo = pfo; _turnstile = turnstile; _markdown = markdown; _pages = pages; _nav = nav; _site = site.Value; _log = log;
     }
 
     /// <summary>What a reader is told when the code in their link is
@@ -73,7 +74,10 @@ public sealed class FormModel : PageModel {
         catch (Exception ex) when (ex is Microsoft.AspNetCore.Http.BadHttpRequestException or System.IO.InvalidDataException) { return StatusCode(413); }
         var sent = Redirect("/forms/" + form.Name + "/sent");
         /* A program filled in the field no person sees: it is told it worked. */
-        if (!string.IsNullOrEmpty(posted[Forms.SiteForms.TrapField])) { return sent; }
+        if (!string.IsNullOrEmpty(posted[Forms.SiteForms.TrapField])) {
+            _log.LogWarning("The {Form} form dropped a submission: its trap field was filled", form.Name);
+            return sent;
+        }
 
         string? page = posted[Forms.SiteForms.PageField];
         var (values, errors) = Forms.SiteForms.Check(form, key => posted[key].ToString());
@@ -90,6 +94,22 @@ public sealed class FormModel : PageModel {
             _log.LogWarning("The {Form} form turned a submission away: its limit was reached", form.Name);
             Response.StatusCode = 429;
             return Back(form, page, values, null, "<p>This form has taken as many messages as it can for now, so yours has not been sent.</p>" + Other(form));
+        }
+        /* A form that asks for Cloudflare's check is sent only when it passes. A
+           missing or failed token, Cloudflare not answering or timing out, and a
+           site with no keys all refuse, so nothing goes out unchecked. Only the
+           form and the reason are logged, never what was entered. */
+        if (form.Turnstile) {
+            if (!_turnstile.On) {
+                _log.LogError("The {Form} form asks for Turnstile, and this site has no Turnstile keys; nothing was sent", form.Name);
+                Response.StatusCode = 503;
+                return Back(form, page, values, null, "<p>Sorry, your form could not be sent just now. Nothing you entered has been kept.</p>" + Other(form));
+            }
+            if (!await _turnstile.PassesAsync(posted[Turnstile.FieldName].ToString(), source, Forms.SiteForms.TurnstileAction(form))) {
+                _log.LogWarning("The {Form} form turned a submission away: the check that the sender is a person did not pass", form.Name);
+                Response.StatusCode = 400;
+                return Back(form, page, values, null, "<p>The check that you are a person did not pass, so nothing has been sent. Please try again; what you entered is still here.</p>");
+            }
         }
         if (form.Pfo is not null) { return await ToPfo(form, page, values, source); }
         var zone = TimeZoneInfo.Utc;
@@ -161,7 +181,7 @@ public sealed class FormModel : PageModel {
         }
         else {
             Heading = form.Title ?? "Form";
-            BodyHtml = Forms.SiteForms.Html(form, values, errors, null, notice);
+            BodyHtml = Forms.SiteForms.Html(form, values, errors, null, notice, turnstileKey: _forms.TurnstileKeyFor(form));
         }
         ViewData["Title"] = Heading;
         /* What comes back holds what a person typed: never kept by a cache
