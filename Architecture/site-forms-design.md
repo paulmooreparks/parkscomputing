@@ -73,7 +73,7 @@ The email passes through Resend and then rests in the recipient's mailbox, so a 
 
 ## Limits on abuse
 
-Anyone can post a form without signing in, so it is limited in the ways Table 2 lists. The limits follow Front Office's public enquiry form. There is no antiforgery token, because the post uses nobody's session or authority. There is no third-party challenge such as Turnstile, which would put a third party in front of a practice's clients and needs Paul's word.
+Anyone can post a form without signing in, so it is limited in the ways Table 2 lists. The limits follow Front Office's public enquiry form. There is no antiforgery token, because the post uses nobody's session or authority. A third-party challenge is not on by default, because Cloudflare Turnstile puts a third party in front of a practice's clients. A form asks for it with `turnstile true`, as described in the next section.
 
 **Table 2** *Limits on a Form's Submissions*
 
@@ -82,9 +82,28 @@ Anyone can post a form without signing in, so it is limited in the ways Table 2 
 | Size of a post | 16 KB | Refused before it is read. |
 | Submissions from one source | 5 an hour and 10 a day | The reader is told the form is full for now, with the `failed` words. |
 | Submissions to one form | 100 a day | The same. |
-| A hidden field only a program fills in | Must be empty | The sender is told it worked, and nothing is sent. |
+| A hidden field only a program fills in | Must be empty | The sender is told it worked, and nothing is sent. A log line names the form and says the trap was filled, with nothing that was entered. |
 
 *Note.* A source is the address Cloudflare gives in `CF-Connecting-IP`, as elsewhere in the engine. The counts are held in memory, count only submissions that were sent, keep no address beyond the day, and start again when the server restarts. Ten a day for a source keeps one address from using up a form's day, which PFO's review found five an hour alone allowed.
+
+## Asking for Cloudflare Turnstile
+
+A form that spam finds, such as a public contact form, can ask for Cloudflare Turnstile by adding `turnstile true` to its definition in `/etc/forms.xfer`. The intake forms leave it out, because their single-use invitation already guards them.
+
+The page then draws Cloudflare's widget in the form (Cloudflare's own script is loaded from challenges.cloudflare.com, once on a page, and only on a page that holds such a form). The keys are the site's own, `Accounts__TurnstileSiteKey` and `Accounts__TurnstileSecret`, the same settings the sign-in and registration forms use (`Identity/Turnstile.cs`), so each site, and a staging copy, has its own. Cloudflare's widget has to list the site's hostname. The widget's action is `form-` and the form's name, so a token earned on one form cannot be spent on another, and a name over 27 characters is refused when the form asks for the check.
+
+On a post, the server checks the honeypot first, then the fields and limits, then calls Cloudflare's siteverify with the secret and the token, and only then sends the submission. It fails closed (Table 2a). Only the form's name and the reason are logged, never anything a visitor entered.
+
+**Table 2a** *What a Form With Turnstile Does With a Post*
+
+| Case | What the visitor sees | What is sent |
+|---|---|---|
+| Token passes | The sent page | The submission |
+| No token | The form again with what was entered and "please try again" (status 400) | Nothing |
+| Token fails | The same | Nothing |
+| Cloudflare unreachable, timing out or answering badly (10 second limit) | The same | Nothing |
+| The site has no keys | The form's failed words (status 503) | Nothing |
+| Trap field filled | The sent page | Nothing |
 
 ## Sending to PFO instead of by email
 

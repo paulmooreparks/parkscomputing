@@ -145,7 +145,7 @@ public class SiteFormPfoTests {
         var logs = new Logs();
         var mailer = new ResendMailer(new ThrowingFactory(), Options.Create(new EmailOptions { ApiKey = "dummy", From = "site@example.test" }), NullLogger<ResendMailer>.Instance);
         var sender = new PfoSender(pfo, new Logger<PfoSender>(new LoggerFactory(new[] { logs })), () => Now, tryTimeout ?? TimeSpan.FromSeconds(5));
-        var model = new FormModel(site.Forms, limits, mailer, sender, site.Markdown, site.Pages, new Nav(), Options.Create(new SiteOptions()),
+        var model = new FormModel(site.Forms, limits, mailer, sender, new Turnstile(pfo, Options.Create(new AccountOptions()), NullLogger<Turnstile>.Instance), site.Markdown, site.Pages, new Nav(), Options.Create(new SiteOptions()),
             new Logger<FormModel>(new LoggerFactory(new[] { logs })));
         var http = new DefaultHttpContext();
         http.Request.Method = "POST";

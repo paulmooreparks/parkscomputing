@@ -88,6 +88,12 @@ public sealed class FormDef {
     /// opened without its invitation, so nobody fills in a form that cannot
     /// be sent. Without it, the form is drawn anyway.</summary>
     [XferPropertyName("nocode")] public string? NoCode { get; set; }
+    /// <summary>Whether a submission needs to pass Cloudflare Turnstile
+    /// before it is sent (Identity/Turnstile.cs). Off unless the form says
+    /// so; the site's own keys (Accounts:TurnstileSiteKey and
+    /// Accounts:TurnstileSecret) are used. An intake form, which is already
+    /// guarded by a single-use invitation, does not need it.</summary>
+    [XferPropertyName("turnstile")] public bool Turnstile { get; set; }
     [XferPropertyName("fields")] public FormField[] Fields { get; set; } = Array.Empty<FormField>();
 
     /// <summary>A page with this form carries a code in its address, such
@@ -141,10 +147,24 @@ public sealed class SiteForms {
     private readonly string _path;
     private readonly FileCache _cache;
     private readonly ILogger<SiteForms>? _log;
+    private readonly AccountOptions? _accounts;
 
-    public SiteForms(IOptions<AdminOptions> admin, FileCache cache, ILogger<SiteForms>? log = null) {
-        _path = Path.Combine(admin.Value.EtcRoot, FileName); _cache = cache; _log = log;
+    public SiteForms(IOptions<AdminOptions> admin, FileCache cache, ILogger<SiteForms>? log = null, IOptions<AccountOptions>? accounts = null) {
+        _path = Path.Combine(admin.Value.EtcRoot, FileName); _cache = cache; _log = log; _accounts = accounts?.Value;
     }
+
+    /// <summary>The site key to draw this form's widget with: the site's own,
+    /// and only for a form that asks for the check. Null for any other form,
+    /// and for a site with no keys, where the form is refused instead of
+    /// being sent unchecked (FormModel).</summary>
+    public string? TurnstileKeyFor(FormDef form) =>
+        form.Turnstile && _accounts is { Challenge: true } ? _accounts.TurnstileSiteKey : null;
+
+    /// <summary>The action the widget is drawn with and the answer must
+    /// carry, so a token earned on one form cannot be spent on another.
+    /// Cloudflare allows 32 characters of letters, digits, dashes and
+    /// underscores.</summary>
+    public static string TurnstileAction(FormDef form) => "form-" + form.Name;
 
     public FormsCatalog Catalog => _cache.Get(_path, "site-forms", p => {
         var catalog = Read(File.ReadAllText(p));
@@ -186,6 +206,7 @@ public sealed class SiteForms {
                 if (string.IsNullOrWhiteSpace(pfo.Key) || !Path.IsPathRooted(pfo.Key)) { return Bad(form.Name + "'s pfo needs key, the full path of its key file"); }
                 if (!PfoDestination.Kinds.Contains(pfo.Kind)) { return Bad(form.Name + "'s pfo needs kind, one of " + string.Join(", ", PfoDestination.Kinds)); }
             }
+            if (form.Turnstile && form.Name.Length > 27) { return Bad(form.Name + " asks for turnstile, and then its name is at most 27 characters, since the widget's action is form- and the name"); }
             if (form.Fields.Length == 0) { return Bad(form.Name + " has no fields"); }
             if (form.Terms is not null && !form.Fields.Any(f => f.Name == form.Terms && f.Kind == "checkbox")) {
                 return Bad(form.Name + "'s terms needs to be the name of one of its checkboxes");
@@ -301,7 +322,7 @@ public sealed class SiteForms {
     /* query gives the page address's query values, which fill the hidden
        fields when the form is first drawn. */
     public static string Html(FormDef form, IReadOnlyDictionary<string, string>? values = null, IReadOnlyDictionary<string, string>? errors = null,
-        string? page = null, string? noticeHtml = null, Func<string, string?>? query = null) {
+        string? page = null, string? noticeHtml = null, Func<string, string?>? query = null, string? turnstileKey = null, bool turnstileScript = true) {
         string id = "form-" + form.Name;
         var sb = new StringBuilder();
         sb.Append("<form class=\"site-form\" id=\"").Append(id).Append("\" method=\"post\" action=\"/forms/").Append(form.Name).Append("\">");
@@ -354,6 +375,15 @@ public sealed class SiteForms {
         /* The trap: hidden from sight and from assistive technology, and out of the tab order. */
         sb.Append("<div hidden><label for=\"").Append(id).Append("-trap\">Leave this empty</label><input type=\"text\" id=\"").Append(id)
           .Append("-trap\" name=\"").Append(TrapField).Append("\" tabindex=\"-1\" autocomplete=\"off\" /></div>");
+        /* Cloudflare's widget, drawn by its own script (implicit rendering), which
+           puts the token in the form as cf-turnstile-response. Without script the
+           check cannot be passed, and the form says so. */
+        if (turnstileKey is not null) {
+            sb.Append("<div class=\"form-group form-turnstile\"><div class=\"cf-turnstile\" data-sitekey=\"").Append(H(turnstileKey))
+              .Append("\" data-action=\"").Append(H(TurnstileAction(form))).Append("\" data-theme=\"auto\"></div>")
+              .Append("<noscript><p class=\"form-help\">This form needs JavaScript, for a check that you are a person.</p></noscript></div>");
+            if (turnstileScript) { sb.Append("<script src=\"").Append(Turnstile.Origin).Append("/turnstile/v0/api.js\" async defer></script>"); }
+        }
         sb.Append("<div class=\"site-form-actions\"><button class=\"btn btn-primary\" type=\"submit\">").Append(H(string.IsNullOrWhiteSpace(form.Button) ? "Send" : form.Button)).Append("</button></div>");
         return sb.Append("</form>").ToString();
     }

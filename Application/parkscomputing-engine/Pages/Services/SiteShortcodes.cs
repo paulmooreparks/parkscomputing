@@ -352,9 +352,12 @@ public sealed class SiteShortcodes {
                 /* The page's own slug goes with the form, so a refused submission
                    comes back on this page; an included page's form says the page it is shown on. */
                 var page = ctx.Including.Count > 0 ? ctx.Including[0] : ctx.Slug;
+                /* The widget's script is drawn once on a page, with the first form that asks for the check. */
+                bool script = !ctx.FormsDrawn.Any(f => f.Turnstile);
                 ctx.FormsDrawn.Add(form);
+                var key = forms.TurnstileKeyFor(form);
                 if (ctx.FormReturn is { } back && back.Name == name) {
-                    return ParksComputing.Engine.Forms.SiteForms.Html(form, back.Values, back.Errors, page, back.NoticeHtml);
+                    return ParksComputing.Engine.Forms.SiteForms.Html(form, back.Values, back.Errors, page, back.NoticeHtml, turnstileKey: key, turnstileScript: script);
                 }
                 /* A page opened without the code its form needs says how to get
                    one in place of a form that could not be sent; the editor
@@ -363,7 +366,7 @@ public sealed class SiteShortcodes {
                     return "<div class=\"notice info site-form-nocode\" role=\"note\"><div class=\"notice-content\"><div class=\"notice-body\">" +
                         ctx.Site.Render(form.NoCode!) + "</div></div></div>";
                 }
-                return ParksComputing.Engine.Forms.SiteForms.Html(form, page: page, query: ctx.Query);
+                return ParksComputing.Engine.Forms.SiteForms.Html(form, page: page, query: ctx.Query, turnstileKey: key, turnstileScript: script);
             }
         };
 
