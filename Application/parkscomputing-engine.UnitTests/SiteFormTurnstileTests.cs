@@ -91,7 +91,7 @@ public class SiteFormTurnstileTests {
 
     private sealed record Made(FormModel Model, Cloudflare Cf, Logs Logs, SiteForms Forms);
 
-    private static Made Make(Dictionary<string, StringValues> form, AccountOptions accounts, Cloudflare cf = null) {
+    private static Made Make(Dictionary<string, StringValues> form, AccountOptions accounts, Cloudflare cf = null, FormLimits limits = null) {
         cf ??= new Cloudflare();
         var logs = new Logs();
         var root = Path.Combine(Path.GetTempPath(), "site-form-turnstile-" + Guid.NewGuid().ToString("n"));
@@ -103,7 +103,7 @@ public class SiteFormTurnstileTests {
         Assert.IsNull(forms.Catalog.Problem, forms.Catalog.Problem);
         var mailer = new ResendMailer(cf, Options.Create(new EmailOptions { ApiKey = "dummy-api-key", From = "site@example.test" }), new Logger<ResendMailer>(new LoggerFactory(new[] { logs })));
         var factory = new LoggerFactory(new[] { logs });
-        var model = new FormModel(forms, new FormLimits(), mailer, new PfoSender(cf), new Turnstile(cf, Options.Create(accounts), new Logger<Turnstile>(factory)),
+        var model = new FormModel(forms, limits ?? new FormLimits(), mailer, new PfoSender(cf), new Turnstile(cf, Options.Create(accounts), new Logger<Turnstile>(factory)),
             SiteMarkdownTests.SiteForTests(), new MarkdownPages(new Env { WebRootPath = root }, new Nav(), Options.Create(new SiteOptions()), new FileCache()),
             new Nav(), Options.Create(new SiteOptions()), new Logger<FormModel>(factory));
         var http = new DefaultHttpContext();
@@ -172,6 +172,21 @@ public class SiteFormTurnstileTests {
     }
 
     [TestMethod]
+    public async Task SubmissionsThatFailTheCheckUseUpNoneOfTheLimitSoARealClientIsStillLetIn() {
+        var limits = new FormLimits();
+        var bad = new Cloudflare { VerifyAnswer = "{\"success\":false,\"error-codes\":[\"invalid-input-response\"]}" };
+        for (int i = 0; i < FormLimits.PerSourceAnHour * 3; i++) {
+            var m = Make(Contact("a-bad-token"), Keys(), bad, limits);
+            Assert.IsInstanceOfType(await m.Model.OnPostAsync("contact"), typeof(PageResult));
+            Assert.AreEqual(400, m.Model.Response.StatusCode, "a failed check is refused as such, never as a full form");
+        }
+        Assert.IsTrue(limits.Allows("contact", "203.0.113.7"), "the source is still within its limit");
+        var real = Make(Contact(), Keys(), new Cloudflare(), limits);
+        Assert.AreEqual("/forms/contact/sent", ((RedirectResult)await real.Model.OnPostAsync("contact")).Url);
+        Assert.AreEqual(1, real.Cf.Mail.Count);
+    }
+
+    [TestMethod]
     public async Task CloudflareNotAnsweringOrTimingOutRefusesTheSubmissionAndSendsNothing() {
         foreach (Exception failure in new Exception[] { new HttpRequestException("unreachable"), new TaskCanceledException("timed out") }) {
             var m = Make(Contact(), Keys(), new Cloudflare { VerifyAnswer = failure });
@@ -211,6 +226,8 @@ public class SiteFormTurnstileTests {
         Assert.IsInstanceOfType(await m.Model.OnPostAsync("contact"), typeof(PageResult));
         Assert.AreEqual(503, m.Model.Response.StatusCode);
         Assert.AreEqual(0, m.Cf.Mail.Count);
+        StringAssert.Contains(m.Model.Notice, "Please try again later");
+        Assert.IsFalse(m.Model.Notice.Contains("Nothing you entered has been kept"), "the entries are put back, so the words must not say otherwise");
         Assert.IsFalse(m.Model.BodyHtml.Contains("cf-turnstile"), "no widget is drawn where the check cannot run");
     }
 
